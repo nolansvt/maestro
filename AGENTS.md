@@ -1,4 +1,4 @@
-# Maestro / Atelier — Document de relais partagé (`AGENTS.md`)
+# Maestro (ex-Atelier) — Document de relais partagé (`AGENTS.md`)
 
 > Fichier de référence commun à **Antigravity**, **Claude Code** (via `@AGENTS.md` dans `CLAUDE.md`) et **Codex**.
 > **Règle de relais** : avant de terminer une session, mets à jour la section **Journal de relais** (date, résumé court, état des tests, points ouverts) pour que le prochain agent puisse reprendre immédiatement.
@@ -7,8 +7,8 @@
 
 ## 1. Vue d'ensemble
 
-- **Dépôt** : `nolansvt/maestro` (privé au 2026-12-22, branche principale `main`).
-- **But** : App iOS native SwiftUI (**Atelier**) permettant d'envoyer des demandes de code depuis un iPhone (voix, texte, capture d'écran), reformulées par Gemini, exécutées sans Mac par **GitHub Actions** via **Antigravity**, **Claude Code** ou **Codex**, puis revues (diff, preview Web/SVG) et mergées directement dans l'app.
+- **Dépôt** : `nolansvt/maestro` (public depuis le 2026-12-22, branche principale `main`).
+- **But** : App iOS native SwiftUI (**Maestro**, appelée Atelier avant le 2026-12-22 ; les identifiants techniques gardent l'ancien nom) permettant d'envoyer des demandes de code depuis un iPhone (voix, texte, capture d'écran), reformulées par Gemini, exécutées sans Mac par **GitHub Actions** via **Antigravity**, **Claude Code** ou **Codex**, puis revues (diff, preview Web/SVG) et mergées directement dans l'app.
 - **Principe coût zéro API payante** :
   - Claude → abonnement via `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
   - Codex → abonnement ChatGPT via `CODEX_AUTH_JSON` (base64 de `~/.codex/auth.json`).
@@ -39,7 +39,7 @@
   - `ci.yml` : tests Node, `shellcheck`, `actionlint`.
 - `templates/` : modèles copiés dans les projets activés (`agents-caller.yml`, `AGENTS.md`, `CLAUDE.md`).
 
-### App iOS (Swift 6, iOS 18+, SwiftUI, zéro dépendance SPM externe)
+### App iOS (Swift 6, iOS 18+, SwiftUI ; dépendances externes pour le SSH seulement : swift-nio-ssh, SwiftTerm)
 - `ios/AtelierCore/` : package Swift testé (`swift test`).
   - `GitHubClient.swift` : API REST GitHub (repos, activation, issues, PRs, commits, activité complète, détail/fichiers/merge/fermeture PR, runs/jobs/logs Actions, upload pièces jointes, lecture/écriture `AGENTS.md`, `setActionSecret`, `triggerAmorce`, détection de type de projet & preview Web/SVG).
   - `Assistant.swift` : assistant Gemini (reformulation, questions, `testConnection`).
@@ -49,6 +49,9 @@
   - `QuotaEstimator.swift` : compte à rebours de la fenêtre 5 h (relevé Claude, sinon planning d'amorce).
   - `SuiviEnrichi.swift` : fin des demandes entre deux passages (`RequestSnapshot`), détail d'un commit, texte visible des commentaires.
   - `ProjectPreview.swift`, `WebAssets.swift` : aperçu du projet sans commit ni PR (site en ligne, page statique avec fichiers intégrés, captures ou icône du dépôt).
+  - `Activation.swift` : lancement et suivi d'une activation, adresse de site saisie à la main (`SiteAddress`).
+  - `Sources/MaestroSSH/` : serveurs, clé Ed25519, session SSH (hôte vérifié avant tout identifiant ; shell ou commande unique avec son code de fin), `ProjectCommands.swift` (commandes d'un projet) et terminal SwiftTerm. Livré dans le même produit `AtelierCore`.
+  - `SuggestedCommand.swift` : commandes de serveur trouvées dans la doc de déploiement d'un dépôt.
   - `ConfigCore.swift`, `JSONValue.swift`, `Modeles.swift`, `MoteursForm.swift`, `HTTP.swift`.
 - `ios/Atelier/` : vues SwiftUI (mode sombre par défaut, palette ardoise `#0B0F17` + accent Indigo).
   - `AppModel.swift`, `AtelierApp.swift`, `Theme.swift`, `Components.swift`, `Keychain.swift`, `DemoServer.swift`.
@@ -59,7 +62,7 @@
   - `DemandeView.swift` (3 étapes, dictée vocale `SpeechRecognizer.swift`, pièces jointes photo, modèles rapides personnalisables).
   - `SuiviView.swift` (carte repliée `ApercuProjetCard.swift`, onglets Demandes / Activité Git hors-app, runs actifs + annulation, `FenetreQuotaCard.swift`, `LocalNotifier.swift`, `LiveActivityManager.swift`).
   - `DemandeDetailView.swift` (revue PR, diff coloré, `PreviewCardView.swift` Web/SVG `WKWebView`, diagnostic & logs d'échec, merge/fermeture PR).
-  - `ReglagesView.swift` (4 clés Keychain, test connexion, sync GitHub Secrets, apparence, notifications, `MoteursView`), `AmorceView.swift`, `AgentsMdView.swift`.
+  - `ReglagesView.swift` (accueil des réglages : modèles, projets, utilisation), `ReglagesProjetView.swift` (un projet), `MoteursView.swift` (modèles et réglages avancés), `ReglagesMoteurs.swift` (lecture et enregistrement partagés), `ComptesView.swift` (4 clés Keychain, test, sync GitHub Secrets), `ServeursView.swift` (VPS), `EcranTerminal.swift` (terminal ou résultat d'une commande), `CommandesProjetView.swift` (commandes d'un projet, carte du Suivi et d'après merge), `AmorceView.swift`, `AgentsMdView.swift`.
 - `ios/AtelierWidget/` & `ios/Shared/` : extension WidgetKit (widgets *Small*/*Medium*) + Live Activity (Dynamic Island & écran verrouillé).
 - `ios/project.yml` : spécification XcodeGen.
 
@@ -74,7 +77,7 @@ npm test
 # Vérification syntaxe scripts shell
 bash -n scripts/*.sh
 
-# Tests Swift AtelierCore (98 tests)
+# Tests Swift AtelierCore et MaestroSSH (136 tests)
 swift test --package-path ios/AtelierCore
 
 # Régénérer le projet Xcode depuis project.yml (voir piège XcodeGen ci-dessous !)
@@ -83,7 +86,7 @@ xcodegen generate --spec ios/project.yml
 # Build simulateur iOS
 xcodebuild -project ios/Atelier.xcodeproj -scheme Atelier \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -derivedDataPath ios/DerivedData build
+  -derivedDataPath ios/DerivedData -skipPackagePluginValidation build
 
 # Installer et lancer en mode démo sur le simulateur booté
 xcrun simctl install booted ios/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app
@@ -113,7 +116,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
    - Sur chaque dépôt activé : vérifier que *« Allow GitHub Actions to create and approve pull requests »* est coché dans *Settings → Actions → General*.
 5. **Langue & style** :
    - Tout texte visible par l'utilisateur (UI, erreurs, commentaires GitHub, docs) est en **français**.
-   - Swift 6 strict concurrency activé ; privilégier zéro dépendance externe.
+   - Swift 6 strict concurrency activé ; privilégier zéro dépendance externe (le SSH est la seule exception).
 
 ---
 
@@ -150,5 +153,13 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Tests** : `53/53` Node, `98/98` Swift, build simulateur OK. Écrans vus en `-demo` sur iPhone 17 : aperçu, captures, utilisation, commit, « Continuer ». Capture web essayée en local avec Chrome.
 - **Pas encore essayé en réel** : tout ce qui tourne sur GitHub Actions (rien ne marche avant d'être sur `main`), surtout `capture-native.sh` (désactivé par défaut) et `codex-limits.mjs` ; Siri et le réveil en fond, à essayer sur un iPhone.
 - **À savoir** : sur un dépôt public, les pourcentages d'utilisation sont lisibles dans le source des commentaires et les journaux.
-- **Bloquant, à décider** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
+- **Bloquant (résolu le 2026-12-22 : dépôt rendu public)** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
 - **Sécurité, à traiter à part** : dans le job `agent`, le moteur et l'étape « Pull request » (qui a le jeton GitHub) partagent la même machine. Un moteur manipulé pourrait laisser un hook Git ou modifier `$RUNNER_TEMP/atelier`. Remède : publier depuis un job séparé, comme pour les captures.
+
+### 2026-12-22 — Claude Code
+- **Fait** (branche `feat/maestro-reglages-vps`) : renommage en Maestro et nouveau logo, réglages refaits (modèles visibles, réglages par projet), activation suivie jusqu'au bout, utilisation en « % utilisés » relevée automatiquement, adresse de site par projet, terminal SSH.
+- **Commandes VPS par projet** : réglées dans le projet, lancées depuis le Suivi ou après un merge. Essayées à l'écran contre un OpenSSH local (réussite, échec, relance) ; couper la connexion arrête la commande.
+- **Causes trouvées** : GitHub autorise 60 s de cache, l'app relisait donc l'ancien modèle et l'ancien état d'activation. Les lectures ignorent maintenant le cache.
+- **À savoir** : `npm test` ne vise que `lib/`, `router/` et `scripts/` (sinon il ramasse les tests des paquets de `DerivedData`). SwiftTerm demande Swift 6.2, d'où `macos-26` dans la CI, et `-skipPackagePluginValidation` en ligne de commande.
+- **Test facultatif contre un vrai sshd** : variable `MAESTRO_SSHD=port|utilisateur|clé|empreinte`.
+- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Sur `boringnotch`, GitHub Actions n'a pas encore le droit de créer des PR. La publication isolée des PR attend sur `claude/gracious-lehmann-a17f19` (non poussée).
