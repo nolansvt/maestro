@@ -32,6 +32,7 @@
   - `import-result.sh`, `apply-changes.sh` (machine qui publie) : relisent cet artefact comme non fiable. Le patch n'est appliqué qu'à l'index Git, jamais au dossier de travail ; workflows, `.git`, liens sortants, dépôts imbriqués et noms piégés sont refusés.
   - `open-pr.sh` : publie ce qui est dans l'index. Complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
   - `activate.sh` : active Atelier sur un dépôt cible (workflow, `AGENTS.md`, `CLAUDE.md`, secrets, labels, autorisation PR).
+  - `notify.sh` : prévient le téléphone par ntfy.sh à la fin d'une demande (secret `NTFY_TOPIC`, facultatif ; ni titre ni texte de la demande).
   - `amorce-due.mjs` (+ `amorce-due.test.mjs`) : vérifie en heure locale (`Europe/Paris`, été/hiver) si l'amorce 5 h avant l'heure de pointe est due.
 - `.github/workflows/` :
   - `agent.yml` : workflow réutilisable (`workflow_call`) appelé par les projets : job `agent` (appelle `realiser.yml`, une exécution à la fois par demande), puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
@@ -54,6 +55,7 @@
   - `ProjectPreview.swift`, `WebAssets.swift` : aperçu du projet sans commit ni PR (site en ligne, page statique avec fichiers intégrés, captures ou icône du dépôt).
   - `Activation.swift` : lancement et suivi d'une activation, adresse de site saisie à la main (`SiteAddress`).
   - `Sources/MaestroSSH/` : serveurs, clé Ed25519, session SSH (hôte vérifié avant tout identifiant ; shell ou commande unique avec son code de fin), `ProjectCommands.swift` (commandes d'un projet) et terminal SwiftTerm. Livré dans le même produit `AtelierCore`.
+  - `Ntfy.swift` : sujet et essai des notifications immédiates.
   - `SuggestedCommand.swift` : commandes de serveur trouvées dans la doc de déploiement d'un dépôt.
   - `ConfigCore.swift`, `JSONValue.swift`, `Modeles.swift`, `MoteursForm.swift`, `HTTP.swift`.
 - `ios/Atelier/` : vues SwiftUI (mode sombre par défaut, palette ardoise `#0B0F17` + accent Indigo).
@@ -65,7 +67,7 @@
   - `DemandeView.swift` (3 étapes, dictée vocale `SpeechRecognizer.swift`, pièces jointes photo, modèles rapides personnalisables).
   - `SuiviView.swift` (carte repliée `ApercuProjetCard.swift`, onglets Demandes / Activité Git hors-app, runs actifs + annulation, `FenetreQuotaCard.swift`, `LocalNotifier.swift`, `LiveActivityManager.swift`).
   - `DemandeDetailView.swift` (revue PR, diff coloré, `PreviewCardView.swift` Web/SVG `WKWebView`, diagnostic & logs d'échec, merge/fermeture PR).
-  - `ReglagesView.swift` (accueil des réglages : modèles, projets, utilisation), `ReglagesProjetView.swift` (un projet), `MoteursView.swift` (modèles et réglages avancés), `ReglagesMoteurs.swift` (lecture et enregistrement partagés), `ComptesView.swift` (4 clés Keychain, test, sync GitHub Secrets), `ServeursView.swift` (VPS), `EcranTerminal.swift` (terminal ou résultat d'une commande), `CommandesProjetView.swift` (commandes d'un projet, carte du Suivi et d'après merge), `AmorceView.swift`, `AgentsMdView.swift`.
+  - `ReglagesView.swift` (accueil des réglages : modèles, projets, utilisation), `ReglagesProjetView.swift` (un projet), `MoteursView.swift` (modèles et réglages avancés), `ReglagesMoteurs.swift` (lecture et enregistrement partagés), `ComptesView.swift` (4 clés Keychain, test, sync GitHub Secrets), `ServeursView.swift` (VPS), `EcranTerminal.swift` (terminal ou résultat d'une commande), `Verrou.swift` (Face ID avant tout accès à un serveur), `NotificationsImmediatesView.swift`, `CommandesProjetView.swift` (commandes d'un projet, carte du Suivi et d'après merge), `AmorceView.swift`, `AgentsMdView.swift`.
 - `ios/AtelierWidget/` & `ios/Shared/` : extension WidgetKit (widgets *Small*/*Medium*) + Live Activity (Dynamic Island & écran verrouillé).
 - `ios/project.yml` : spécification XcodeGen.
 
@@ -74,13 +76,13 @@
 ## 3. Commandes utiles
 
 ```bash
-# Tests Node (87 tests)
+# Tests Node (92 tests)
 npm test
 
 # Vérification syntaxe scripts shell
 bash -n scripts/*.sh
 
-# Tests Swift AtelierCore et MaestroSSH (136 tests)
+# Tests Swift AtelierCore et MaestroSSH (140 tests)
 swift test --package-path ios/AtelierCore
 
 # Régénérer le projet Xcode depuis project.yml (voir piège XcodeGen ci-dessous !)
@@ -163,6 +165,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 ### 2026-12-22 — Claude Code
 - **Fait** (branche `feat/maestro-reglages-vps`) : renommage en Maestro et nouveau logo, réglages refaits (modèles visibles, réglages par projet), activation suivie jusqu'au bout, utilisation en « % utilisés » relevée automatiquement, adresse de site par projet, terminal SSH.
 - **Commandes VPS par projet** : réglées dans le projet, lancées depuis le Suivi ou après un merge. Essayées à l'écran contre un OpenSSH local (réussite, échec, relance) ; couper la connexion arrête la commande.
+- **Face ID** avant le terminal et les commandes ; **notifications immédiates** par ntfy (essayées en vrai depuis `notify.sh`, réception sur iPhone à vérifier).
 - **Causes trouvées** : GitHub autorise 60 s de cache, l'app relisait donc l'ancien modèle et l'ancien état d'activation. Les lectures ignorent maintenant le cache.
 - **À savoir** : `npm test` ne vise que `lib/`, `router/` et `scripts/` (sinon il ramasse les tests des paquets de `DerivedData`). SwiftTerm demande Swift 6.2, d'où `macos-26` dans la CI, et `-skipPackagePluginValidation` en ligne de commande.
 - **Test facultatif contre un vrai sshd** : variable `MAESTRO_SSHD=port|utilisateur|clé|empreinte`.

@@ -128,8 +128,9 @@ Le score du tri : +3 par mot de grosse tâche, −2 par mot de petite tâche, +1
 
 - **Aperçu** (Suivi) : le site en ligne, une page statique ou des captures du dépôt. Pour un site qui tourne sur un serveur, donne son adresse en https sous l'aperçu ou dans les réglages du projet ; tu peux t'y connecter, la session est gardée. Une app native sans capture montre le site du dépôt `<projet>-site` s'il existe.
 - **Utilisation des IA** : la part utilisée de chaque limite, relevée toutes les 30 minutes tant que l'app est ouverte (Réglages › Relevé automatique). Chaque relevé envoie un tout petit message à Claude, ce qui démarre sa fenêtre de 5 h si aucune n'est en cours.
-- **Serveurs (VPS)** : un terminal SSH avec des raccourcis de commandes, par mot de passe ou avec la clé de l'iPhone. Mots de passe et clé restent dans le trousseau de l'iPhone. L'identité du serveur est à confirmer à la première connexion, puis vérifiée à chaque fois.
+- **Serveurs (VPS)** : un terminal SSH avec des raccourcis de commandes, par mot de passe ou avec la clé de l'iPhone. Mots de passe et clé restent dans le trousseau de l'iPhone. L'identité du serveur est à confirmer à la première connexion, puis vérifiée à chaque fois. Face ID (ou le code de l'iPhone) est demandé avant chaque accès.
 - **Commandes par projet** (Réglages → le projet → *Commandes sur le VPS*) : choisis le serveur, le dossier et les commandes, par exemple la mise à jour du site. *Proposer d'après le dépôt* reprend la section « Mise à jour » de `deploy/README.md` ou du `README.md`. Elles se lancent depuis le Suivi ou juste après un merge, après confirmation ; la première erreur arrête tout et le résultat s'affiche. Garde l'app ouverte jusqu'à la fin : une connexion coupée interrompt la commande.
+- **Notifications immédiates** (Réglages → *Notifications immédiates*) : GitHub prévient l'iPhone dès la fin d'une demande, par l'app gratuite [ntfy](https://ntfy.sh). Active l'option, installe ntfy, colle ton sujet, puis envoie un essai. Le message ne contient que le projet, le numéro de la demande et l'IA. Le sujet est gardé dans le secret `NTFY_TOPIC` de chaque projet.
 
 ## Notes partagées entre moteurs
 
