@@ -42,8 +42,10 @@ extension GitHubClient {
 
     // MARK: Aperçus
 
-    /// Aperçu de la branche par défaut : site en ligne, sinon page statique, sinon captures ou icône du dépôt.
-    public func buildProjectPreview(_ fullName: String) async throws -> PreviewContent {
+    /// Aperçu de la branche par défaut. `site` : adresse donnée par l'utilisateur, prioritaire.
+    /// Site : adresse en ligne, sinon page statique. App native : captures, site de présentation, page, puis README et icône.
+    public func buildProjectPreview(_ fullName: String, site: URL? = nil) async throws -> PreviewContent {
+        if let site { return PreviewContent(projectType: .web, liveURL: site) }
         struct R: Decodable { let default_branch: String?; let homepage: String?; let has_pages: Bool? }
         let repo = try decode(R.self, try await request("/repos/\(fullName)"))
 
@@ -53,14 +55,42 @@ extension GitHubClient {
 
         let tree = try await loadTree(fullName, ref: repo.default_branch ?? "main")
         let type = Self.detectProjectType(files: tree.paths)
-        // Une app native se reconnaît à ses captures ; son éventuelle page web est secondaire.
-        let html: String?
+        if !type.isNative, let page = try await staticPage(fullName, tree: tree) { return PreviewContent(projectType: type, inlineHTML: page) }
+        if let images = try await gallery(fullName, tree: tree) { return PreviewContent(projectType: type, inlineHTML: images) }
+        // Le README d'un site ne montre pas le site : la carte propose plutôt d'indiquer son adresse.
+        if type == .web { return PreviewContent(projectType: type) }
         if type.isNative {
-            if let images = try await gallery(fullName, tree: tree) { html = images } else { html = try await staticPage(fullName, tree: tree) }
-        } else {
-            if let page = try await staticPage(fullName, tree: tree) { html = page } else { html = try await gallery(fullName, tree: tree) }
+            if let site = try? await presentationSite(for: fullName) { return PreviewContent(projectType: type, liveURL: site) }
+            if let page = try await staticPage(fullName, tree: tree) { return PreviewContent(projectType: type, inlineHTML: page) }
         }
-        return PreviewContent(projectType: type, inlineHTML: html)
+        return PreviewContent(projectType: type, inlineHTML: try await readme(fullName, tree: tree))
+    }
+
+    /// Site en ligne d'un dépôt voisin nommé comme le projet, suivi de « site » : `boringnotch` et `boring-notch-site`.
+    private func presentationSite(for fullName: String) async throws -> URL? {
+        struct R: Decodable { let full_name: String; let homepage: String?; let has_pages: Bool? }
+        let simple = { (nom: String) in nom.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "/" } }
+        let voisins = try decode([R].self, try await request("/user/repos?per_page=100&affiliation=owner&sort=updated"))
+        guard let voisin = voisins.first(where: { simple($0.full_name) == simple(fullName) + "site" }) else { return nil }
+        return Self.secureURL(voisin.homepage) ?? (voisin.has_pages == true ? Self.pagesURL(for: voisin.full_name) : nil)
+    }
+
+    /// README mis en forme par GitHub, sous l'icône de l'app ; l'icône seule sans README.
+    private func readme(_ fullName: String, tree: RepoTree) async throws -> String? {
+        let icone = tree.blobs.filter { path, blob in
+            (WebAssets.mime(path) ?? "").hasPrefix("image/") && blob.size <= Limite.tailleFichier && ["appicon", "ic_launcher"].contains(where: path.lowercased().contains)
+        }.max { ($0.value.size, $0.key) < ($1.value.size, $1.key) }?.key
+        let texte = try await request("/repos/\(fullName)/readme", allow404: true, accept: "application/vnd.github.html+json")
+        guard icone != nil || texte != nil else { return nil }
+        let logo = if let icone { "<img class=\"icone\" alt=\"\" src=\"\(try await dataURI(icone, fullName: fullName, tree: tree))\">" } else { "" }
+        let corps = try await embed(String(decoding: texte ?? Data(), as: UTF8.self), pattern: WebAssets.htmlReference, page: "README.md", fullName: fullName, tree: tree)
+        return """
+        <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>:root{color-scheme:light dark}body{margin:0;padding:18px;font:15px/1.5 -apple-system,system-ui,sans-serif;background:Canvas;color:CanvasText;overflow-wrap:anywhere}
+        img{max-width:100%;height:auto}.icone{width:72px;height:72px;border-radius:16px;display:block}h1{font-size:24px}h2{font-size:19px}
+        pre{overflow-x:auto;padding:12px;border-radius:10px;background:rgba(127,127,127,.14)}table{border-collapse:collapse;display:block;overflow-x:auto}td,th{padding:6px 10px;border:1px solid rgba(127,127,127,.35)}a{color:#6366f1}</style>
+        \(logo)\(corps)
+        """
     }
 
     /// Page statique d'une branche, ses fichiers intégrés. `preferred` : pages à montrer en premier (celles modifiées par une PR).
@@ -82,7 +112,7 @@ extension GitHubClient {
 
     // MARK: Lecture du dépôt
 
-    private func loadTree(_ fullName: String, ref: String) async throws -> RepoTree {
+    func loadTree(_ fullName: String, ref: String) async throws -> RepoTree {
         struct E: Decodable { let path: String; let type: String; let sha: String; let size: Int? }
         struct T: Decodable { let tree: [E] }
         let encoded = ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref
@@ -168,18 +198,15 @@ extension GitHubClient {
         return captures
     }
 
-    // MARK: Captures et icône du dépôt
+    // MARK: Captures du dépôt
 
     private func gallery(_ fullName: String, tree: RepoTree) async throws -> String? {
         let images = tree.blobs.filter { (WebAssets.mime($0.key) ?? "").hasPrefix("image/") && $0.value.size <= Limite.tailleFichier }
         let captures = images.keys.filter { path in ["screenshot", "capture", "apercu", "preview"].contains { path.lowercased().contains($0) } }.sorted()
-        let icone = images.filter { ["appicon", "ic_launcher"].contains(where: $0.key.lowercased().contains) }
-            .max { ($0.value.size, $0.key) < ($1.value.size, $1.key) }?.key
-        let choix = captures.isEmpty ? [icone].compactMap { $0 } : Array(captures.prefix(Limite.captures))
-        guard !choix.isEmpty else { return nil }
+        guard !captures.isEmpty else { return nil }
 
         var balises: [String] = []
-        for path in choix {
+        for path in captures.prefix(Limite.captures) {
             balises.append("<img alt=\"\" src=\"\(try await dataURI(path, fullName: fullName, tree: tree))\">")
         }
         return """

@@ -51,6 +51,11 @@ public enum Modeles {
         ChoixModele(id: "gemini-pro-latest", nom: "Gemini Pro", detail: "plus fin, quota gratuit réduit"),
     ]
 
+    /// Nom lisible d'un réglage de modèle ; un identifiant hors liste reste tel quel.
+    public static func nom(_ id: String, dans liste: [ChoixModele]) -> String {
+        liste.first { $0.id == id }?.nom ?? id
+    }
+
     /// La liste, la valeur actuelle si elle n'y figure pas (rien n'est perdu), puis « Autre… ».
     public static func options(_ liste: [ChoixModele], courant: String) -> [ChoixModele] {
         let valeur = courant.trimmingCharacters(in: .whitespacesAndNewlines)
