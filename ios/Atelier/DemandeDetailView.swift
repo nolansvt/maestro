@@ -114,7 +114,7 @@ struct DemandeDetailView: View {
     private func contenu(_ detail: RequestDetail) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Espace.m) {
-                carteEnTete(detail.pull)
+                carteEnTete(detail.pull, avecTexte: comptesRendus(detail).allSatisfy { $0.summary == nil })
 
                 if let erreurAction {
                     ErreurView(erreur: erreurAction)
@@ -131,6 +131,11 @@ struct DemandeDetailView: View {
                     .buttonStyle(BoutonPrincipal())
                 }
 
+                let rapports = comptesRendus(detail)
+                if !rapports.isEmpty {
+                    TravailIASection(rapports: rapports)
+                }
+
                 if let preview {
                     PreviewCardView(preview: preview)
                 }
@@ -139,8 +144,10 @@ struct DemandeDetailView: View {
                     sectionDiagnosticRun
                 }
 
-                if !detail.comments.isEmpty {
-                    sectionCommentaires(detail.comments)
+                let repris = Set(rapports.filter(\.replacesComment).map(\.id))
+                let commentaires = detail.comments.filter { !repris.contains($0.id) && !$0.visibleBody.isEmpty }
+                if !commentaires.isEmpty {
+                    sectionCommentaires(commentaires)
                 }
 
                 if let pr = detail.pull, !pr.files.isEmpty {
@@ -152,9 +159,16 @@ struct DemandeDetailView: View {
         .refreshable { await charger() }
     }
 
+    /// Une PR faite hors de l'app n'a pas de compte rendu.
+    private func comptesRendus(_ detail: RequestDetail) -> [WorkReport] {
+        guard case .demande = cible else { return [] }
+        return WorkReport.build(comments: detail.comments, pull: detail.pull)
+    }
+
     // MARK: En-tête
 
-    private func carteEnTete(_ pr: PullDetails?) -> some View {
+    /// Sans `avecTexte`, le texte de la PR est déjà repris dans « Ce que Claude a fait ».
+    private func carteEnTete(_ pr: PullDetails?, avecTexte: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 switch cible {
@@ -213,7 +227,7 @@ struct DemandeDetailView: View {
                 }
                 .padding(.top, 2)
 
-                if !pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if avecTexte, !pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Divider()
                     Text(pr.body.trimmingCharacters(in: .whitespacesAndNewlines))
                         .font(.callout)
@@ -344,17 +358,17 @@ struct DemandeDetailView: View {
         }
     }
 
-    // MARK: Commentaires / Résumé agent
+    // MARK: Commentaires
 
     private func sectionCommentaires(_ comments: [IssueComment]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Résumé & activité")
+            Text("Activité")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.texteDiscret)
                 .textCase(.uppercase)
                 .padding(.horizontal, 4)
 
-            ForEach(comments.filter { !$0.visibleBody.isEmpty }) { c in
+            ForEach(comments) { c in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: c.author.contains("bot") ? "sparkles" : "person.circle.fill")
@@ -370,10 +384,7 @@ struct DemandeDetailView: View {
                                 .foregroundStyle(Theme.texteDiscret)
                         }
                     }
-                    Text(c.visibleBody)
-                        .font(.callout)
-                        .foregroundStyle(Theme.texte)
-                        .fixedSize(horizontal: false, vertical: true)
+                    TexteMarkdown(texte: c.visibleBody)
                 }
                 .carte(padding: 14)
             }

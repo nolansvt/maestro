@@ -298,6 +298,15 @@ struct SuiviView: View {
                         .foregroundStyle(Theme.texte)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    if let resume = d.summary {
+                        Text(TexteMarkdown.condense(resume))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.texteDiscret)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(3)
+                            .accessibilityLabel("Ce que l'IA a fait : \(resume)")
+                    }
                 }
             }
             .buttonStyle(.plain)

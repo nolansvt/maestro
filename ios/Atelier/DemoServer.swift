@@ -76,7 +76,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
                 "number": 15,
                 "title": "Crée un logo pour la page d'accueil",
                 "html_url": "https://github.com/nolansvt/site-perso/pull/15",
-                "body": "Closes #13\n\nLogo SVG minimaliste ajouté dans l'en-tête avec variante mode sombre et favicon assorti.",
+                "body": "Closes #13\n\n**Moteur :** Antigravity — design (logo)\n\n### Résumé\n\nLogo ajouté dans l'en-tête de la page d'accueil.\n- **Nouveau fichier :** `assets/logo.svg`, lisible en clair comme en sombre.\n- `index.html` affiche le logo, avec un texte pour les lecteurs d'écran.",
                 "state": "open",
                 "merged": false,
                 "mergeable_state": "clean",
@@ -427,6 +427,10 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         }
     }
 
+    private static let etapesDemo = """
+    <!-- atelier-etapes {"moteur":"claude","duree":84,"etapes":[{"type":"note","texte":"Je lis d'abord les conventions du projet."},{"type":"lu","texte":"AGENTS.md"},{"type":"recherche","texte":"logo.svg"},{"type":"lu","texte":"index.html"},{"type":"note","texte":"Le logo n'est pas cliquable : j'ajoute un lien vers l'accueil."},{"type":"modifie","texte":"index.html"},{"type":"commande","texte":"Vérifie que la page est valide"},{"type":"modifie","texte":"AGENTS.md"}]} -->
+    """
+
     private func demoComments(for issue: Int) -> [[String: Any]] {
         let fmt = ISO8601DateFormatter()
         switch issue {
@@ -440,7 +444,12 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
                 "id": 1001,
                 "user": ["login": "github-actions[bot]"],
                 "created_at": fmt.string(from: Date().addingTimeInterval(-1800)),
-                "body": "Antigravity : design (logo)\n\n- Création du logo vectoriel dans `assets/logo.svg` (compatible mode clair/sombre).\n- Intégration dans l'en-tête de `index.html` avec attribut `alt` accessible.\n- PR ouverte : #15",
+                "body": "Pull request prête : https://github.com/nolansvt/site-perso/pull/15\nMoteur : Antigravity — design (logo)",
+            ], [
+                "id": 1004,
+                "user": ["login": "github-actions[bot]"],
+                "created_at": fmt.string(from: Date().addingTimeInterval(-900)),
+                "body": "Pull request mise à jour : https://github.com/nolansvt/site-perso/pull/15\nMoteur : Claude — choix manuel\n\nLe logo mène maintenant à l'accueil.\n- `index.html` : lien ajouté autour du logo.\n- `AGENTS.md` : une ligne dans le Journal.\n" + Self.etapesDemo,
             ]]
         case 12:
             return [[
