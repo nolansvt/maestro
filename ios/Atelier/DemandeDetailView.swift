@@ -266,6 +266,8 @@ struct DemandeDetailView: View {
             .padding(14)
             .background(Theme.codex.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.Rayon.carte, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Rayon.carte, style: .continuous).strokeBorder(Theme.codex.opacity(0.25), lineWidth: 1))
+            // Mergé n'est pas encore en ligne : la mise à jour du site est à un appui.
+            if let projet = model.projet { CommandesCard(projet: projet) }
         } else if pr.isOpen {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {

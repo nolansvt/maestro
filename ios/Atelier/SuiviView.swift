@@ -126,6 +126,9 @@ struct SuiviView: View {
                     if let projet = model.projet {
                         ApercuProjetCard(projet: projet, activite: activite, tour: tour)
                             .id(projet)
+                        // Le site vient peut-être de changer : l'aperçu se recharge.
+                        CommandesCard(projet: projet) { tour += 1 }
+                            .id("commandes-\(projet)")
                     }
 
                     selecteurVue(activite)
