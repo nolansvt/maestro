@@ -31,10 +31,14 @@ code=$(lire code '\A[0-9]{1,3}\z')
 first_code=$(lire premierCode '\A[0-9]{1,3}\z')
 if [ -z "$engine" ]; then engine=$planned; code=""; fi
 
+gemini_epuise() { [ "$planned" = agy ] && jq -e '.epuise == true' "$tmp/agent-usage-agy.json" >/dev/null 2>&1; }
+
 expired="connexion ChatGPT de Codex expirée"
 if [ "$engine" != "$planned" ]; then
   if [ "$planned" = codex ] && [ "$first_code" = 3 ]; then
     reason="$reason (repli : $expired, refais codex login et mets à jour CODEX_AUTH_JSON)"
+  elif gemini_epuise; then
+    reason="$reason (repli : quota gratuit de Gemini épuisé)"
   else
     reason="$reason (repli : $(nom "$planned") a échoué)"
   fi
@@ -46,6 +50,8 @@ if [ "${AGENT_RESULT:-}" = success ] && [ "$code" = 0 ]; then
 elif [ -n "$code" ] && [ "$code" != 0 ]; then
   if [ "$engine" = codex ] && [ "$code" = 3 ]; then
     message="Connexion ChatGPT de Codex expirée : refais codex login sur ton ordinateur, puis mets à jour le secret CODEX_AUTH_JSON (voir le guide)."
+  elif [ "$engine" = agy ] && gemini_epuise; then
+    message="Quota gratuit de Gemini épuisé : réessaie plus tard, ou choisis Claude pour cette demande."
   elif [ "$code" = 2 ]; then
     message="Clé manquante pour $(nom "$engine") — relance l'activation du projet depuis l'app Maestro."
   else

@@ -36,6 +36,12 @@ set -e
 # Retire les codes de terminal et les retours chariot.
 sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' /tmp/agent-raw.txt > /tmp/agent-summary.md
 
+# Un repli sur Claude remplace ce texte : sans ceci, la cause de l'échec serait perdue.
+# Le préfixe empêche une ligne du moteur d'être prise pour une commande de GitHub Actions (« ::… »).
+if [ "$code" -ne 0 ]; then
+  tail -n 20 /tmp/agent-summary.md | cut -c1-500 | sed 's/^/agy | /' >&2
+fi
+
 here=$(cd "$(dirname "$0")/.." && pwd)
 node "$here/lib/usage.mjs" agy /tmp/agent-summary.md /tmp/agent-usage-agy.json "$code" || echo "::warning::Utilisation d'Antigravity illisible."
 exit "$code"
