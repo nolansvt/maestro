@@ -32,6 +32,7 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.nolansvt.atelier.suivi]
+        NSFaceIDUsageDescription: "Maestro vérifie que c'est bien toi avant d'accéder à tes serveurs."
         NSMicrophoneUsageDescription: "Maestro utilise le micro pour dicter tes demandes à la voix."
         NSSpeechRecognitionUsageDescription: "Maestro transcrit ta voix en texte pour rédiger tes demandes."
     settings:

@@ -14,6 +14,7 @@ struct Lancement: Identifiable {
 struct EcranTerminal: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let id: UUID
     var lancement: Lancement?
     @State private var etat = Etat.connexion
@@ -21,6 +22,8 @@ struct EcranTerminal: View {
     @State private var empreinte: String?
     @State private var fin: Fin?
     @State private var confirmerArret = false
+    /// Identité confirmée pour cet écran, jusqu'à ce que l'app passe en arrière-plan.
+    @State private var deverrouille = false
 
     private enum Etat { case connexion, ouvert(SSHSession), ferme(Error?) }
     /// nil : la connexion a été coupée avant la fin de la commande.
@@ -67,6 +70,7 @@ struct EcranTerminal: View {
         }
         .task(id: essai) { await connecter() }
         .onDisappear { fermer() }
+        .onChange(of: phase) { _, nouvelle in if nouvelle == .background { deverrouille = false } }
         .interactiveDismissDisabled(enCours)
         // Un écran éteint coupe la connexion, et la commande avec elle.
         .onChange(of: enCours) { _, active in UIApplication.shared.isIdleTimerDisabled = active && lancement != nil }
@@ -129,6 +133,10 @@ struct EcranTerminal: View {
         fin = nil
         etat = .connexion
         do {
+            if !deverrouille {
+                try await Verrou.ouvrir("Accéder à \(serveur.title)")
+                deverrouille = true
+            }
             let identifiant: SSHCredential = serveur.method == .password ? .password(model.motDePasse(serveur)) : .key(model.cleSSH())
             let session = try await SSHSession.open(serveur, credential: identifiant, command: lancement?.script, columns: 80, rows: 24)
             // L'écran a été quitté pendant la connexion.

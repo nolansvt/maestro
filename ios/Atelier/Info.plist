@@ -26,6 +26,8 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Maestro vérifie que c'est bien toi avant d'accéder à tes serveurs.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Maestro utilise le micro pour dicter tes demandes à la voix.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
