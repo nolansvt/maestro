@@ -27,12 +27,15 @@
 - `scripts/` :
   - `find-pr.sh` : PR ouverte d'une demande, pour que « Continuer » la complète.
   - `capture-native.sh`, `publish-captures.sh` : capture d'une app Xcode ; publication sur la branche orpheline `atelier-captures` et marqueur `<!-- atelier-captures {json} -->`.
-  - `run-claude.sh`, `run-agy.sh`, `run-codex.sh` : exécution isolée de chaque moteur (sans jeton GitHub).
-  - `open-pr.sh` : complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
+  - `run-engine.sh` : lance le moteur choisi, avec repli sur Claude ; `run-claude.sh`, `run-agy.sh`, `run-codex.sh` : un script par moteur (sans jeton GitHub).
+  - `export-result.sh` (machine du moteur) : patch binaire, résumé, utilisation et code de retour dans un dossier, transmis par artefact.
+  - `import-result.sh`, `apply-changes.sh` (machine qui publie) : relisent cet artefact comme non fiable. Le patch n'est appliqué qu'à l'index Git, jamais au dossier de travail ; workflows, `.git`, liens sortants, dépôts imbriqués et noms piégés sont refusés.
+  - `open-pr.sh` : publie ce qui est dans l'index. Complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
   - `activate.sh` : active Atelier sur un dépôt cible (workflow, `AGENTS.md`, `CLAUDE.md`, secrets, labels, autorisation PR).
   - `amorce-due.mjs` (+ `amorce-due.test.mjs`) : vérifie en heure locale (`Europe/Paris`, été/hiver) si l'amorce 5 h avant l'heure de pointe est due.
 - `.github/workflows/` :
-  - `agent.yml` : workflow réutilisable (`workflow_call`) : job `agent`, puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
+  - `agent.yml` : workflow réutilisable (`workflow_call`) appelé par les projets : job `agent` (appelle `realiser.yml`, une exécution à la fois par demande), puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
+  - `realiser.yml` : `preparer` (étiquettes, tri) → `agent` (le moteur, jeton `contents: read` seulement) → `publier` (jeton d'écriture, dépôt propre, ni moteur ni code du projet).
   - `utilisation.yml` : relevé d'utilisation à la demande de l'app (`workflow_dispatch`).
   - `activer-projet.yml` : activation d'un projet depuis l'app (`workflow_dispatch`).
   - `amorce.yml` : cron toutes les 30 min + `workflow_dispatch` pour amorcer la fenêtre glissante de 5 h Claude (`claude -p "ok" --model haiku --max-turns 1`).
@@ -71,7 +74,7 @@
 ## 3. Commandes utiles
 
 ```bash
-# Tests Node (53 tests)
+# Tests Node (87 tests)
 npm test
 
 # Vérification syntaxe scripts shell
@@ -108,6 +111,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
    - `Simulator.app` n'existe plus à l'ancien chemin ; utiliser `/Applications/Xcode.app/Contents/Applications/DeviceHub.app`.
 3. **Sécurité & Git** :
    - Aucune clé ou jeton dans les fichiers commités ou les logs.
+   - Tout ce qui sort de la machine du moteur, **branche de PR comprise**, est non fiable. Dans `realiser.yml`, garder l'ordre : atelier récupéré et rangé, puis projet (un lien `.atelier` dans une PR détournerait l'outillage).
    - Jamais de push direct sur `main` par un agent automatisé (toujours branche `agent/…` + PR).
    - `.claude/`, `.superpowers/`, `.DS_Store`, `ios/DerivedData/`, `ios/AtelierCore/.build/` sont dans `.gitignore`.
 4. **Permissions GitHub** :
@@ -154,7 +158,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Pas encore essayé en réel** : tout ce qui tourne sur GitHub Actions (rien ne marche avant d'être sur `main`), surtout `capture-native.sh` (désactivé par défaut) et `codex-limits.mjs` ; Siri et le réveil en fond, à essayer sur un iPhone.
 - **À savoir** : sur un dépôt public, les pourcentages d'utilisation sont lisibles dans le source des commentaires et les journaux.
 - **Bloquant (résolu le 2026-12-22 : dépôt rendu public)** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
-- **Sécurité, à traiter à part** : dans le job `agent`, le moteur et l'étape « Pull request » (qui a le jeton GitHub) partagent la même machine. Un moteur manipulé pourrait laisser un hook Git ou modifier `$RUNNER_TEMP/atelier`. Remède : publier depuis un job séparé, comme pour les captures.
+- **Sécurité** : le moteur et l'étape « Pull request » partageaient la même machine ; traité le 2026-12-22 (voir ci-dessous).
 
 ### 2026-12-22 — Claude Code
 - **Fait** (branche `feat/maestro-reglages-vps`) : renommage en Maestro et nouveau logo, réglages refaits (modèles visibles, réglages par projet), activation suivie jusqu'au bout, utilisation en « % utilisés » relevée automatiquement, adresse de site par projet, terminal SSH.
@@ -162,4 +166,13 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Causes trouvées** : GitHub autorise 60 s de cache, l'app relisait donc l'ancien modèle et l'ancien état d'activation. Les lectures ignorent maintenant le cache.
 - **À savoir** : `npm test` ne vise que `lib/`, `router/` et `scripts/` (sinon il ramasse les tests des paquets de `DerivedData`). SwiftTerm demande Swift 6.2, d'où `macos-26` dans la CI, et `-skipPackagePluginValidation` en ligne de commande.
 - **Test facultatif contre un vrai sshd** : variable `MAESTRO_SSHD=port|utilisateur|clé|empreinte`.
-- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Sur `boringnotch`, GitHub Actions n'a pas encore le droit de créer des PR. La publication isolée des PR attend sur `claude/gracious-lehmann-a17f19` (non poussée).
+- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Sur `boringnotch`, GitHub Actions n'a pas encore le droit de créer des PR.
+
+### 2026-12-22 — Claude Code (publication isolée des PR)
+- **Fait** : le moteur tourne dans un job dont le jeton ne peut que lire ; la PR est publiée par un autre job, qui repart d'un dépôt propre et contrôle l'artefact du moteur (`realiser.yml`, `run-engine.sh`, `export-result.sh`, `import-result.sh`, `apply-changes.sh`). Rien à réactiver dans les projets.
+- **Nouveaux refus**, expliqués dans le commentaire d'échec : lien symbolique qui sort du projet, dépôt Git imbriqué, caractère de contrôle dans un nom de fichier.
+- **Tests** : `87/87` Node, `bash -n` OK, étapes de `realiser.yml` rejouées en local avec un faux `gh`. 
+- **Pas encore essayé en réel** : `realiser.yml` sur GitHub Actions.
+- **Essai avant fusion** : les jobs récupèrent l'atelier avec `ref: main` ; pour essayer une branche depuis un projet, changer aussi ces `ref`, sinon les nouveaux scripts manquent.
+- **Coût** : trois machines au lieu d'une par demande, donc environ deux minutes d'Actions en plus sur un dépôt privé.
+- **Limite connue** : les clés des trois IA sont sur la machine du moteur, même si chacun ne reçoit que la sienne.

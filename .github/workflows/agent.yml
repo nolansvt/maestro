@@ -1,9 +1,13 @@
-# Workflow réutilisable : tri, exécution par Claude, Antigravity ou Codex, pull request, captures.
+# Workflow réutilisable : réalisation d'une demande (tri, moteur, pull request), puis captures.
 # Appelé par .github/workflows/agents.yml de chaque projet activé.
 #
-# Sécurité : les moteurs tournent sans jeton GitHub (checkout sans identifiants, GH_TOKEN
-# seulement dans les étapes qui en ont besoin) et chacun ne reçoit que sa propre clé.
-# L'atelier est rangé hors du dossier de travail, pour que l'agent ne le voie ni ne le modifie.
+# Sécurité : une demande ou un fichier du projet peut manipuler le moteur ; on suppose donc que tout
+# ce qui tourne sur sa machine, ou en sort, peut être falsifié. D'où des jobs (donc des machines) séparés :
+#  - realiser.yml › agent : le moteur, avec les clés des IA et un jeton GitHub qui ne peut que lire ;
+#  - realiser.yml › preparer et publier : un jeton capable d'écrire, mais ni moteur ni code du projet ;
+#    publier repart d'un dépôt propre et contrôle l'artefact du moteur avant de s'en servir ;
+#  - captures : le code du projet, sans clé ni jeton capable d'écrire ; publier-captures : l'inverse.
+# Limite connue : chaque moteur ne reçoit que sa clé, mais les autres clés d'IA sont sur la même machine.
 name: Agent
 
 on:
@@ -31,214 +35,22 @@ jobs:
         (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
          startsWith(github.event.comment.body, '/agent'))
       )
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Une seule exécution à la fois par demande, de la recherche de la PR jusqu'à sa publication.
     concurrency:
       group: agent-${{ github.repository }}-${{ github.event.issue.number }}
       cancel-in-progress: false
+    # Maximum pour realiser.yml, où chaque job réduit ses droits.
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      pr: ${{ steps.pr.outputs.pr }}
-      branch: ${{ steps.pr.outputs.branch }}
-      captures: ${{ steps.captures.outputs.kind }}
-    env:
-      ISSUE: ${{ github.event.issue.number }}
-      ISSUE_TITLE: ${{ github.event.issue.title }}
-      ISSUE_BODY: ${{ github.event.issue.body }}
-      COMMENT_BODY: ${{ github.event.comment.body }}
-      ISSUE_LABELS_RAW: ${{ join(github.event.issue.labels.*.name, ',') }}
-    steps:
-      - name: Récupérer le projet
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Récupérer l'atelier
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.atelier }}
-          ref: main
-          path: .atelier
-          persist-credentials: false
-
-      - name: Ranger l'atelier hors du projet
-        run: |
-          mv .atelier "$RUNNER_TEMP/atelier"
-          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
-
-      # Une suite complète la PR encore ouverte de la demande au lieu d'en ouvrir une autre.
-      - name: Chercher la PR à compléter
-        id: reprise
-        if: github.event_name == 'issue_comment'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: '"$ATELIER_DIR/scripts/find-pr.sh" "$ISSUE"'
-
-      - name: Récupérer la branche de la PR
-        if: steps.reprise.outputs.branch != ''
-        uses: actions/checkout@v4
-        with:
-          ref: refs/heads/${{ steps.reprise.outputs.branch }}
-          persist-credentials: false
-
-      - name: Point de départ
-        env:
-          PR: ${{ steps.reprise.outputs.number }}
-          PR_BRANCH: ${{ steps.reprise.outputs.branch }}
-        run: |
-          {
-            echo "ATELIER_BASE=$(git rev-parse HEAD)"
-            echo "ATELIER_PR=$PR"
-            echo "ATELIER_PR_BRANCH=$PR_BRANCH"
-          } >> "$GITHUB_ENV"
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Réglages (défauts ← projet)
-        id: config
-        run: |
-          node "$ATELIER_DIR/lib/config.mjs" "$ATELIER_DIR/atelier.config.json" .atelier.json \
-            > /tmp/atelier-config.json 2> /tmp/atelier-warning.txt
-          {
-            echo "warning<<ATELIER_EOF"
-            cat /tmp/atelier-warning.txt
-            echo "ATELIER_EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Tri
-        id: route
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
-            ISSUE_TEXT="$COMMENT_BODY"
-            # Un #claude / #agy / #codex dans le commentaire l'emporte sur le moteur précédent.
-            if grep -qiE '(^|[[:space:]])#(claude|agy|antigravity|codex)\b' <<<"$COMMENT_BODY"; then
-              ISSUE_LABELS=""
-            else
-              ISSUE_LABELS="$ISSUE_LABELS_RAW"
-            fi
-          else
-            ISSUE_TEXT="$ISSUE_TITLE"$'\n'"$ISSUE_BODY"
-            ISSUE_LABELS="$ISSUE_LABELS_RAW"
-          fi
-          export ISSUE_TEXT ISSUE_LABELS
-          node "$ATELIER_DIR/router/route.mjs" /tmp/atelier-config.json
-
-      - name: Marquer en cours
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENGINE: ${{ steps.route.outputs.engine }}
-        run: |
-          others=$(printf '%s\n' claude agy codex | grep -vx "$ENGINE" | paste -sd, -)
-          gh issue edit "$ISSUE" --add-label "agent:en-cours,$ENGINE" || true
-          gh issue edit "$ISSUE" --remove-label "agent:echec,$others" >/dev/null 2>&1 || true
-
-      - name: Prompt
-        run: node "$ATELIER_DIR/router/prompt.mjs" /tmp/agent-prompt.md
-
-      - name: Exécution
-        id: run
-        env:
-          ENGINE: ${{ steps.route.outputs.engine }}
-          REASON: ${{ steps.route.outputs.reason }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-        run: |
-          set +e
-          engine="$ENGINE"
-          reason="$REASON"
-          nom() { case "$1" in claude) echo Claude ;; agy) echo Antigravity ;; codex) echo Codex ;; esac; }
-          section() { case "$1" in agy) echo antigravity ;; *) echo "$1" ;; esac; }
-          case "$engine" in
-            agy) script=run-agy.sh ;;
-            codex) script=run-codex.sh ;;
-            *) script=run-claude.sh ;;
-          esac
-          "$ATELIER_DIR/scripts/$script" /tmp/agent-prompt.md /tmp/atelier-config.json
-          code=$?
-          if [ "$code" -ne 0 ] && [ "$engine" != claude ] \
-             && [ "$(jq -r ".$(section "$engine").repliSurClaude" /tmp/atelier-config.json)" = true ]; then
-            echo "::warning::$(nom "$engine") a échoué (code $code), repli sur Claude."
-            git reset -q --hard "$ATELIER_BASE" && git clean -fdq
-            if [ "$engine" = codex ] && [ "$code" -eq 3 ]; then
-              reason="$reason (repli : connexion ChatGPT de Codex expirée, refais codex login et mets à jour CODEX_AUTH_JSON)"
-            else
-              reason="$reason (repli : $(nom "$engine") a échoué)"
-            fi
-            engine=claude
-            "$ATELIER_DIR/scripts/run-claude.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
-            code=$?
-          fi
-
-          {
-            echo "engine=$engine"
-            echo "reason=$reason"
-          } >> "$GITHUB_OUTPUT"
-
-          if [ "$code" -ne 0 ]; then
-            if [ "$engine" = codex ] && [ "$code" -eq 3 ]; then
-              echo "Connexion ChatGPT de Codex expirée : refais codex login sur ton ordinateur, puis mets à jour le secret CODEX_AUTH_JSON (voir le guide)." > /tmp/agent-echec.md
-            elif [ "$code" -eq 2 ]; then
-              echo "Clé manquante pour $(nom "$engine") — relance l'activation du projet depuis l'app Maestro." > /tmp/agent-echec.md
-            else
-              echo "$(nom "$engine") a échoué (code $code)." > /tmp/agent-echec.md
-            fi
-            exit 1
-          fi
-
-      - name: Moteur final
-        if: steps.run.outputs.engine != '' && steps.run.outputs.engine != steps.route.outputs.engine
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh issue edit "$ISSUE" --add-label claude || true
-          gh issue edit "$ISSUE" --remove-label agy,codex || true
-
-      - name: Pull request
-        id: pr
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENGINE: ${{ steps.run.outputs.engine }}
-          REASON: ${{ steps.run.outputs.reason }}
-          ATELIER_WARNING: ${{ steps.config.outputs.warning }}
-        run: |
-          gh auth setup-git
-          "$ATELIER_DIR/scripts/open-pr.sh" "$ENGINE" "$ISSUE" "$REASON" /tmp/atelier-config.json
-
-      - name: Captures à faire
-        id: captures
-        if: steps.pr.outputs.pr != ''
-        run: echo "kind=$(git ls-files | node "$ATELIER_DIR/lib/captures.mjs" kind /tmp/atelier-config.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Signaler l'échec
-        if: failure() || cancelled()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ATELIER_WARNING: ${{ steps.config.outputs.warning }}
-        run: |
-          if [ -s /tmp/agent-echec.md ]; then
-            msg=$(cat /tmp/agent-echec.md)
-          else
-            msg="L'agent s'est arrêté avant d'ouvrir la pull request."
-          fi
-          body="❌ $msg"$'\n'"Journal : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [ -n "$ATELIER_WARNING" ]; then
-            body="$body"$'\n\n'"> ⚠️ $ATELIER_WARNING"
-          fi
-          body="$body"$'\n'"$(node "$ATELIER_DIR/lib/usage.mjs" marker /tmp/agent-usage-*.json || true)"
-          gh issue edit "$ISSUE" --add-label "agent:echec" || true
-          gh issue comment "$ISSUE" --body "$body" || true
-
-      - name: Retirer « en cours »
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh issue edit "$ISSUE" --remove-label "agent:en-cours" || true
+    uses: ./.github/workflows/realiser.yml
+    with:
+      atelier: ${{ inputs.atelier }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
 
   # Lance le code du projet : ni clé, ni jeton capable d'écrire. La publication est un job à part.
   captures:
