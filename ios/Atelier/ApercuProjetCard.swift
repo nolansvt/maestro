@@ -22,6 +22,7 @@ struct ApercuProjetCard: View {
         let revision: String?
         let tour: Int
         let essai: Int
+        let site: String?
     }
 
     private var cibles: [PreviewTarget] { activite.previewTargets }
@@ -36,6 +37,7 @@ struct ApercuProjetCard: View {
                 if ouvert {
                     if cibles.count > 1 { pastilles }
                     etat
+                    if cibleAffichee == .project { adresse }
                 }
             }
             .carte(padding: 14)
@@ -49,7 +51,7 @@ struct ApercuProjetCard: View {
         }
     }
 
-    private var cle: Cle { Cle(cible: cibleAffichee, revision: activite.revision(of: cibleAffichee), tour: tour, essai: essai) }
+    private var cle: Cle { Cle(cible: cibleAffichee, revision: activite.revision(of: cibleAffichee), tour: tour, essai: essai, site: model.sites[projet]) }
 
     private var enTete: some View {
         Button {
@@ -119,10 +121,18 @@ struct ApercuProjetCard: View {
         }
     }
 
+    private var adresse: some View {
+        ChampSite(projet: projet)
+            .font(.footnote)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.fond, in: RoundedRectangle(cornerRadius: Theme.Rayon.puce, style: .continuous))
+    }
+
     private var messageVide: String {
         switch cibleAffichee {
         case .project:
-            "Rien à afficher pour ce projet. Renseigne le champ « Website » du dépôt sur GitHub, ou ajoute-lui des captures dans un dossier « screenshots »."
+            "Ce projet a besoin d'un serveur pour s'afficher, ou n'a pas de visuel. S'il est en ligne, donne son adresse ci-dessous."
         case .pull:
             "Cette PR n'a pas de rendu visuel. Ouvre-la dans la liste pour lire son diff."
         }
@@ -152,7 +162,7 @@ struct ApercuProjetCard: View {
     private func apercu(_ cible: PreviewTarget) async throws -> PreviewContent {
         switch cible {
         case .project:
-            return try await model.github.buildProjectPreview(projet)
+            return try await model.github.buildProjectPreview(projet, site: model.sites[projet].flatMap { SiteAddress.url(from: $0) })
         case .pull(let numero, let demande):
             let pr = try await model.github.getPullDetail(projet, prNumber: numero)
             let commentaires = if let demande { try await model.github.listIssueComments(projet, number: demande) } else { [IssueComment]() }
