@@ -61,10 +61,13 @@ public struct AgentRequest: Equatable, Sendable, Identifiable {
     public let isPullOpen: Bool
     /// Dernier commit de la PR liée.
     public let pullHead: String?
+    /// Résumé écrit par l'IA dans la PR liée.
+    public let summary: String?
     public var id: Int { number }
-    public init(number: Int, title: String, engine: Engine?, state: RequestState, prNumber: Int? = nil, prURL: URL?, isPullOpen: Bool = false, pullHead: String? = nil) {
+    public init(number: Int, title: String, engine: Engine?, state: RequestState, prNumber: Int? = nil, prURL: URL?, isPullOpen: Bool = false, pullHead: String? = nil, summary: String? = nil) {
         self.number = number; self.title = title; self.engine = engine; self.state = state
         self.prNumber = prNumber; self.prURL = prURL; self.isPullOpen = isPullOpen; self.pullHead = pullHead
+        self.summary = summary
     }
 }
 
@@ -494,7 +497,8 @@ public actor GitHubClient {
                 : issue.state == "closed" ? .fermee : .enAttente
             let engine = Engine.allCases.first { labels.contains($0.rawValue) }
             return AgentRequest(number: issue.number, title: issue.title, engine: engine, state: state, prNumber: pr?.number,
-                                prURL: pr.flatMap { URL(string: $0.html_url) }, isPullOpen: pr?.state == "open", pullHead: pr?.head?.sha)
+                                prURL: pr.flatMap { URL(string: $0.html_url) }, isPullOpen: pr?.state == "open", pullHead: pr?.head?.sha,
+                                summary: pr?.body.flatMap(WorkReport.summary(ofPull:)))
         }
 
         let externalPRs = pulls.compactMap { pr -> ExternalPullRequest? in
