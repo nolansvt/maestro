@@ -27,6 +27,10 @@ struct AtelierApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
+    @Environment(\.scenePhase) private var phase
+
+    private struct Rythme: Equatable { let ouverte: Bool; let minutes: Int; let connecte: Bool }
+
     var body: some View {
         @Bindable var model = model
         TabView(selection: $model.onglet) {
@@ -34,6 +38,9 @@ struct RootView: View {
             Tab("Demande", systemImage: "square.and.pencil", value: Onglet.demande) { DemandeView() }
             Tab("Suivi", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: Onglet.suivi) { SuiviView() }
             Tab("Réglages", systemImage: "gearshape", value: Onglet.reglages) { ReglagesView() }
+        }
+        .task(id: Rythme(ouverte: phase == .active, minutes: model.frequenceReleve, connecte: model.hasToken)) {
+            if phase == .active { await model.suivreUtilisation() }
         }
     }
 }

@@ -1,5 +1,7 @@
-# Déclenché par l'app : active Atelier sur un projet.
+# Déclenché par l'app : active Maestro sur un projet.
 name: Activer un projet
+# L'app reconnaît l'activation d'un projet à ce titre.
+run-name: Activer ${{ inputs.repo }}
 
 on:
   workflow_dispatch:

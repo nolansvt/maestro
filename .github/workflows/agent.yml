@@ -184,7 +184,7 @@ jobs:
             if [ "$engine" = codex ] && [ "$code" -eq 3 ]; then
               echo "Connexion ChatGPT de Codex expirée : refais codex login sur ton ordinateur, puis mets à jour le secret CODEX_AUTH_JSON (voir le guide)." > /tmp/agent-echec.md
             elif [ "$code" -eq 2 ]; then
-              echo "Clé manquante pour $(nom "$engine") — relance l'activation du projet depuis l'app Atelier." > /tmp/agent-echec.md
+              echo "Clé manquante pour $(nom "$engine") — relance l'activation du projet depuis l'app Maestro." > /tmp/agent-echec.md
             else
               echo "$(nom "$engine") a échoué (code $code)." > /tmp/agent-echec.md
             fi

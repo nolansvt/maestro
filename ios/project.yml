@@ -24,7 +24,7 @@ targets:
     info:
       path: Atelier/Info.plist
       properties:
-        CFBundleDisplayName: Atelier
+        CFBundleDisplayName: Maestro
         CFBundleDevelopmentRegion: fr
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -32,8 +32,8 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.nolansvt.atelier.suivi]
-        NSMicrophoneUsageDescription: "Atelier utilise le micro pour dicter tes demandes à la voix."
-        NSSpeechRecognitionUsageDescription: "Atelier transcrit ta voix en texte pour rédiger tes demandes."
+        NSMicrophoneUsageDescription: "Maestro utilise le micro pour dicter tes demandes à la voix."
+        NSSpeechRecognitionUsageDescription: "Maestro transcrit ta voix en texte pour rédiger tes demandes."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nolansvt.atelier
@@ -49,7 +49,7 @@ targets:
     info:
       path: AtelierWidget/Info.plist
       properties:
-        CFBundleDisplayName: Atelier Widget
+        CFBundleDisplayName: Maestro
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
