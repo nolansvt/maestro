@@ -1,14 +1,13 @@
 import AtelierCore
 import SwiftUI
 
-/// Carte du Suivi : utilisation restante de chaque IA, telle que les moteurs la donnent, et fenêtre de 5 h de Claude.
+/// Carte du Suivi : part utilisée des limites de chaque IA, telle que les moteurs la donnent, et fenêtre de 5 h de Claude.
 struct FenetreQuotaCard: View {
     @Environment(AppModel.self) private var model
     let amorce: AmorceConfig?
-    @State private var occupe = false
     @State private var erreur: String?
 
-    private static let seuilAlerte = 25
+    private static let seuilAlerte = 75
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -45,13 +44,13 @@ struct FenetreQuotaCard: View {
                 Task { await actualiser() }
             } label: {
                 Group {
-                    if occupe { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
+                    if model.releveEnCours { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
                 }
                 .modifier(PastilleIcone())
             }
             .buttonStyle(.plain)
-            .disabled(occupe)
-            .accessibilityLabel(occupe ? "Relevé en cours" : "Actualiser l'utilisation")
+            .disabled(model.releveEnCours)
+            .accessibilityLabel(model.releveEnCours ? "Relevé en cours" : "Actualiser l'utilisation")
             NavigationLink { AmorceView() } label: {
                 Image(systemName: "slider.horizontal.3").modifier(PastilleIcone())
             }
@@ -86,14 +85,14 @@ struct FenetreQuotaCard: View {
     }
 
     private func jauge(_ w: UsageWindow, moteur: Engine, now: Date) -> some View {
-        let reste = w.remainingPercent(at: now)
+        let utilise = w.usedPercent(at: now)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("\(w.label) : \(reste) % restants")
+                Text("\(w.label) : \(utilise) % utilisés")
                     .foregroundStyle(Theme.texte)
                 Spacer(minLength: 4)
                 if let reset = w.resetsAt, reset > now {
-                    Text("jusqu'à \(reset.formatted(w.minutes >= 1440 ? .dateTime.weekday().hour().minute() : .dateTime.hour().minute()))")
+                    Text("repart à zéro \(reset.formatted(w.minutes >= 1440 ? .dateTime.weekday().hour().minute() : .dateTime.hour().minute()))")
                         .foregroundStyle(Theme.texteDiscret)
                 }
             }
@@ -102,8 +101,8 @@ struct FenetreQuotaCard: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.surfaceHaute)
                     Capsule()
-                        .fill(reste < Self.seuilAlerte ? Theme.echec : Theme.couleur(pour: moteur))
-                        .frame(width: geo.size.width * Double(reste) / 100)
+                        .fill(utilise >= Self.seuilAlerte ? Theme.echec : Theme.couleur(pour: moteur))
+                        .frame(width: geo.size.width * Double(utilise) / 100)
                 }
             }
             .frame(height: 5)
@@ -119,18 +118,17 @@ struct FenetreQuotaCard: View {
             return n == 0 ? "Google ne publie pas le quota gratuit restant." : "\(n) exécution\(n > 1 ? "s" : "") en 24 h. Google ne publie pas le quota restant."
         }
         guard let date = usage.measuredAt else { return "Aucun relevé : touche Actualiser." }
-        return "Relevé \(date.formatted(.relative(presentation: .named)))"
+        let auto = model.frequenceReleve > 0 ? ", puis toutes les \(model.frequenceReleve) min" : ""
+        return "Relevé \(date.formatted(.relative(presentation: .named)))\(auto)"
     }
 
     private func actualiser() async {
-        occupe = true
         erreur = nil
-        defer { occupe = false }
         do {
             try await model.actualiserUtilisation()
         } catch is CancellationError {
         } catch let e as GitHubError where e.status == 404 {
-            erreur = "Relevé indisponible : le fichier utilisation.yml n'est pas encore sur GitHub dans le dépôt de l'atelier."
+            erreur = "Relevé indisponible : le fichier utilisation.yml n'est pas encore sur GitHub dans le dépôt Maestro."
         } catch {
             erreur = error.localizedDescription
         }
