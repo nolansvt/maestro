@@ -76,7 +76,7 @@
 ## 3. Commandes utiles
 
 ```bash
-# Tests Node (92 tests)
+# Tests Node (93 tests)
 npm test
 
 # Vérification syntaxe scripts shell
@@ -166,10 +166,11 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Fait** (branche `feat/maestro-reglages-vps`) : renommage en Maestro et nouveau logo, réglages refaits (modèles visibles, réglages par projet), activation suivie jusqu'au bout, utilisation en « % utilisés » relevée automatiquement, adresse de site par projet, terminal SSH.
 - **Commandes VPS par projet** : réglées dans le projet, lancées depuis le Suivi ou après un merge. Essayées à l'écran contre un OpenSSH local (réussite, échec, relance) ; couper la connexion arrête la commande.
 - **Face ID** avant le terminal et les commandes ; **notifications immédiates** par ntfy (essayées en vrai depuis `notify.sh`, réception sur iPhone à vérifier).
+- **Première vraie demande réussie** : `nolansvt/boring-notch-site#1` (tri, moteur, PR, captures, merge, site à jour). Antigravity y a répondu 429 (quota gratuit de Gemini), Claude a pris le relais ; la raison est maintenant affichée et le message exact est dans le journal.
 - **Causes trouvées** : GitHub autorise 60 s de cache, l'app relisait donc l'ancien modèle et l'ancien état d'activation. Les lectures ignorent maintenant le cache.
 - **À savoir** : `npm test` ne vise que `lib/`, `router/` et `scripts/` (sinon il ramasse les tests des paquets de `DerivedData`). SwiftTerm demande Swift 6.2, d'où `macos-26` dans la CI, et `-skipPackagePluginValidation` en ligne de commande.
 - **Test facultatif contre un vrai sshd** : variable `MAESTRO_SSHD=port|utilisateur|clé|empreinte`.
-- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Sur `boringnotch`, GitHub Actions n'a pas encore le droit de créer des PR.
+- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Trouver pourquoi la clé Gemini répond 429 dès le premier appel.
 
 ### 2026-12-22 — Claude Code (publication isolée des PR)
 - **Fait** : le moteur tourne dans un job dont le jeton ne peut que lire ; la PR est publiée par un autre job, qui repart d'un dépôt propre et contrôle l'artefact du moteur (`realiser.yml`, `run-engine.sh`, `export-result.sh`, `import-result.sh`, `apply-changes.sh`). Rien à réactiver dans les projets.
