@@ -115,6 +115,10 @@ struct ReglagesView: View {
                             Image(systemName: "bell.badge")
                         }
                     }
+                    NavigationLink { NotificationsImmediatesView() } label: {
+                        ligne("Notifications immédiates", "bolt.badge.clock", valeur: model.sujetNtfy.isEmpty ? "Non" : "Actives")
+                    }
+                    .disabled(!model.hasToken)
                 }
                 .listRowBackground(Theme.surface)
             }

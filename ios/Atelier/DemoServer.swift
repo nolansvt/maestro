@@ -246,7 +246,8 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         if method == "GET", path.hasSuffix("/actions/secrets/public-key") {
             return (200, ["key_id": "demo-key-1", "key": Data(repeating: 42, count: 32).base64EncodedString()])
         }
-        if method == "PUT", path.contains("/actions/secrets/") {
+        if request.url?.host == "ntfy.sh" { return (200, [:]) }
+        if ["PUT", "DELETE"].contains(method), path.contains("/actions/secrets/") {
             return (204, nil)
         }
 

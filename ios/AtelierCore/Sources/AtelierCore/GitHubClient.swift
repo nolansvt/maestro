@@ -737,6 +737,11 @@ public actor GitHubClient {
         )
     }
 
+    /// Retire un secret Actions ; sans effet s'il n'existe pas.
+    public func deleteActionSecret(_ fullName: String, name: String) async throws {
+        _ = try await request("/repos/\(fullName)/actions/secrets/\(name)", method: "DELETE", allow404: true)
+    }
+
     /// Liste les jobs et étapes d'un run GitHub Actions (pour diagnostiquer un échec).
     public func listRunJobs(_ fullName: String, runId: Int) async throws -> [WorkflowJob] {
         struct S: Decodable { let number: Int; let name: String; let status: String; let conclusion: String? }

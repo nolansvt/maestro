@@ -164,6 +164,8 @@ final class AppModel {
     private(set) var geminiKey: String
     private(set) var claudeToken: String
     private(set) var codexAuth: String
+    /// Sujet ntfy des notifications immédiates ; vide : désactivées.
+    private(set) var sujetNtfy: String
     var atelierRepo: String { didSet { defaults.set(atelierRepo, forKey: "atelierRepo"); renouvelerClient() } }
     var modeAssistant: ModeAssistant { didSet { defaults.set(modeAssistant.rawValue, forKey: "modeAssistant") } }
     var modele: String { didSet { defaults.set(modele, forKey: "modele") } }
@@ -196,6 +198,7 @@ final class AppModel {
         geminiKey = demo ? "demo" : Keychain.get("gemini")
         claudeToken = demo ? "demo" : Keychain.get("claude")
         codexAuth = demo ? "demo" : Keychain.get("codex")
+        sujetNtfy = demo ? "" : Keychain.get("ntfy")
         atelierRepo = defaults.string(forKey: "atelierRepo") ?? "maestro"
         modeAssistant = ModeAssistant(rawValue: defaults.string(forKey: "modeAssistant") ?? "") ?? .reformuler
         modele = defaults.string(forKey: "modele") ?? Assistant.defaultModel
@@ -274,6 +277,44 @@ final class AppModel {
         codexAuth = nouveau
         if !demo { Keychain.set(codexAuth, for: "codex") }
     }
+
+    // MARK: Notifications immédiates
+
+    private func depotsNtfy() async throws -> [String] {
+        repos = try await github.listRepos()
+        // Le dépôt Maestro garde le sujet pour les projets activés plus tard.
+        return ["\(try await github.me())/\(atelierRepo)"] + repos.filter(\.active).map(\.fullName)
+    }
+
+    /// Donne le sujet à tous les projets, ou à aucun.
+    func activerNtfy() async throws {
+        let sujet = Ntfy.newTopic()
+        var faits: [String] = []
+        do {
+            for depot in try await depotsNtfy() where !faits.contains(depot) {
+                try await github.setActionSecret(depot, name: Ntfy.secretName, value: sujet)
+                faits.append(depot)
+            }
+        } catch {
+            for depot in faits { try? await github.deleteActionSecret(depot, name: Ntfy.secretName) }
+            throw error
+        }
+        garderSujet(sujet)
+        // Sinon chaque fin de demande sonnerait deux fois.
+        notificationsActives = false
+    }
+
+    func couperNtfy() async throws {
+        for depot in try await depotsNtfy() { try await github.deleteActionSecret(depot, name: Ntfy.secretName) }
+        garderSujet("")
+    }
+
+    private func garderSujet(_ sujet: String) {
+        sujetNtfy = sujet
+        if !demo { Keychain.set(sujet, for: "ntfy") }
+    }
+
+    func essayerNtfy() async throws { try await Ntfy(transport: transport).sendTest(topic: sujetNtfy) }
 
     var hasToken: Bool { !githubToken.isEmpty }
     var hasGeminiKey: Bool { !geminiKey.isEmpty }
