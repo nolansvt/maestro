@@ -24,6 +24,8 @@ on:
         required: false
       CODEX_AUTH_JSON:
         required: false
+      NTFY_TOPIC:
+        required: false
 
 jobs:
   agent:
@@ -51,6 +53,7 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
   # Lance le code du projet : ni clé, ni jeton capable d'écrire. La publication est un job à part.
   captures:

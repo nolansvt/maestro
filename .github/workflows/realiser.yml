@@ -19,6 +19,8 @@ on:
         required: false
       CODEX_AUTH_JSON:
         required: false
+      NTFY_TOPIC:
+        required: false
     outputs:
       pr:
         value: ${{ jobs.publier.outputs.pr }}
@@ -316,3 +318,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh issue edit "$ISSUE" --remove-label "agent:en-cours" || true
+
+      - name: Prévenir le téléphone
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ENGINE: ${{ steps.resultat.outputs.engine || needs.preparer.outputs.engine }}
+          PRET: ${{ steps.resultat.outputs.pret }}
+          PR: ${{ steps.pr.outputs.pr }}
+          JOB_STATUS: ${{ job.status }}
+        run: '"$ATELIER_DIR/scripts/notify.sh"'

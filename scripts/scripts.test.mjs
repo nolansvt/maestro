@@ -414,6 +414,58 @@ test('run-engine : pas de repli si le projet le refuse', () => {
   assert.deepEqual(m.resultat(), { moteur: 'agy', code: 1, premierCode: 1 });
 });
 
+// --- Notification immédiate (ntfy) ---
+
+const SUJET = 'maestro-0123456789abcdef0123456789abcdef';
+function notifier(env, codeCurl = 0) {
+  const a = atelier();
+  writeFileSync(join(a.root, 'bin/curl'), `#!/usr/bin/env bash
+printf '%s\\n' "$*" > "${a.root}/curl.args"
+cat > "${a.root}/curl.json"
+exit ${codeCurl}
+`, { mode: 0o755 });
+  const r = a.run('notify.sh', [], { NTFY_TOPIC: SUJET, ISSUE: '3', ENGINE: 'claude', PRET: 'oui', PR: '', GITHUB_SERVER_URL: 'https://github.com', ...env });
+  const lire = (f) => (existsSync(join(a.root, f)) ? readFileSync(join(a.root, f), 'utf8') : '');
+  return { ...r, args: lire('curl.args'), envoi: lire('curl.json') && JSON.parse(lire('curl.json')) };
+}
+
+test('notify : PR prête → lien vers la PR, sujet absent des arguments', () => {
+  const n = notifier({ PR: '9' });
+  assert.equal(n.status, 0);
+  assert.equal(n.envoi.topic, SUJET);
+  assert.equal(n.envoi.title, 'PR prête');
+  assert.equal(n.envoi.message, 'b #3 · Claude');
+  assert.equal(n.envoi.click, 'https://github.com/a/b/pull/9');
+  assert.doesNotMatch(n.args, new RegExp(SUJET));
+});
+
+test('notify : échec → lien vers le journal ; sans changement → lien vers la demande', () => {
+  const echec = notifier({ PRET: 'non' });
+  assert.equal(echec.envoi.title, 'Échec');
+  assert.equal(echec.envoi.click, 'https://github.com/a/b/actions/runs/77');
+  const rien = notifier({});
+  assert.equal(rien.envoi.title, 'Aucun changement');
+  assert.equal(rien.envoi.click, 'https://github.com/a/b/issues/3');
+});
+
+test('notify : PR annoncée comme échec si la publication a échoué ensuite', () => {
+  assert.equal(notifier({ JOB_STATUS: 'failure' }).envoi.title, 'Échec');
+});
+
+test('notify : sans sujet, ou sujet invalide → rien n\'est envoyé', () => {
+  for (const NTFY_TOPIC of ['', 'court', 'maestro/../x-0123456789']) {
+    const n = notifier({ NTFY_TOPIC });
+    assert.equal(n.status, 0);
+    assert.equal(n.envoi, '');
+  }
+});
+
+test('notify : ntfy en panne → la demande n\'échoue pas', () => {
+  const n = notifier({ PR: '9' }, 7);
+  assert.equal(n.status, 0);
+  assert.match(n.stdout, /::warning::/);
+});
+
 // --- Droits des jobs : le moteur ne partage jamais une machine avec un jeton capable d'écrire ---
 
 const workflow = (nom) => readFileSync(join(here, '../.github/workflows', nom), 'utf8');
@@ -426,7 +478,8 @@ test('realiser.yml : le job du moteur n\'a qu\'un jeton de lecture, les autres n
   assert.match(agent, /permissions:\n {6}contents: read\n {4}\S/);
   assert.doesNotMatch(agent, /\bwrite\b|GH_TOKEN|github\.token/);
   assert.match(agent, /run-engine\.sh/);
-  for (const nom of ['preparer', 'publier']) assert.doesNotMatch(job(texte, nom), /secrets\.|run-(engine|claude|agy|codex)\.sh/, nom);
+  assert.doesNotMatch(agent, /NTFY/);
+  for (const nom of ['preparer', 'publier']) assert.doesNotMatch(job(texte, nom), /secrets\.(?!NTFY_TOPIC)|run-(engine|claude|agy|codex)\.sh/, nom);
 });
 
 test('realiser.yml : l\'atelier est rangé avant que le projet n\'arrive', () => {

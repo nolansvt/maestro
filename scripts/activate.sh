@@ -2,7 +2,7 @@
 # Active Maestro sur un projet : workflow appelant, AGENTS.md, CLAUDE.md, secrets et labels.
 # Usage : activate.sh <propriétaire/dépôt>
 # Variables : GH_TOKEN (jeton de l'atelier), CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY,
-#             CODEX_AUTH_JSON (facultatif : Codex),
+#             CODEX_AUTH_JSON (facultatif : Codex), NTFY_TOPIC (facultatif : notifications immédiates),
 #             ATELIER_REPO (défaut : $GITHUB_REPOSITORY).
 set -euo pipefail
 
@@ -47,6 +47,9 @@ printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | gh secret set CLAUDE_CODE_OAUTH_TOKEN -
 printf '%s' "$GEMINI_API_KEY" | gh secret set GEMINI_API_KEY --repo "$repo"
 if [ -n "${CODEX_AUTH_JSON:-}" ]; then
   printf '%s' "$CODEX_AUTH_JSON" | gh secret set CODEX_AUTH_JSON --repo "$repo"
+fi
+if [ -n "${NTFY_TOPIC:-}" ]; then
+  printf '%s' "$NTFY_TOPIC" | gh secret set NTFY_TOPIC --repo "$repo"
 fi
 
 gh label create claude --repo "$repo" --color D97757 --description "Confié à Claude Code" --force

@@ -23,6 +23,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           REPO_INPUT: ${{ inputs.repo }}
         run: |
           repo="$REPO_INPUT"
