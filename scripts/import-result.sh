@@ -2,7 +2,7 @@
 # Lit le résultat du moteur sur la machine qui publie. L'artefact n'est pas fiable : seules des valeurs connues passent.
 # Usage : import-result.sh <artefact> <moteur prévu> <raison du tri>
 # Variables : AGENT_RESULT (résultat du job du moteur).
-# Écrit engine=, reason= et pret=oui|non dans $GITHUB_OUTPUT ; copie résumé et utilisation dans $ATELIER_TMP.
+# Écrit engine=, reason= et pret=oui|non dans $GITHUB_OUTPUT ; copie résumé, étapes et utilisation dans $ATELIER_TMP.
 # Si le moteur a échoué, l'explication est écrite dans $ATELIER_TMP/agent-echec.md (reprise par le workflow).
 set -euo pipefail
 
@@ -14,7 +14,7 @@ tmp=${ATELIER_TMP:-/tmp}
 nom() { case "$1" in claude) echo Claude ;; agy) echo Antigravity ;; codex) echo Codex ;; esac; }
 fichier() { [ -f "$1" ] && [ ! -L "$1" ]; }
 
-for name in agent-summary.md agent-usage-claude.json agent-usage-agy.json agent-usage-codex.json; do
+for name in agent-summary.md agent-etapes.json agent-usage-claude.json agent-usage-agy.json agent-usage-codex.json; do
   if fichier "$artefact/$name"; then cp "$artefact/$name" "$tmp/$name"; fi
 done
 

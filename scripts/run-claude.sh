@@ -33,4 +33,6 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 node "$here/lib/usage.mjs" claude /tmp/claude-stream.jsonl /tmp/agent-usage-claude.json /tmp/agent-summary.md \
   || echo "::warning::Utilisation de Claude illisible."
+node "$here/lib/etapes.mjs" claude /tmp/claude-stream.jsonl /tmp/agent-etapes.json \
+  || echo "::warning::Étapes de Claude illisibles."
 exit "$code"

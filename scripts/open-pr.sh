@@ -29,7 +29,9 @@ fail() {
 
 tmp=${ATELIER_TMP:-/tmp}
 here=$(cd "$(dirname "$0")/.." && pwd)
-usage=$(node "$here/lib/usage.mjs" marker "$tmp"/agent-usage-*.json || true)
+# Données cachées relues par l'app : utilisation, puis étapes de Claude.
+usage=$(node "$here/lib/usage.mjs" marker "$tmp"/agent-usage-*.json || true
+  node "$here/lib/etapes.mjs" marker "$tmp/agent-etapes.json" || true)
 
 publie() {
   if [ -n "${GITHUB_OUTPUT:-}" ]; then

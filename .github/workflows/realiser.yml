@@ -309,6 +309,7 @@ jobs:
             body="$body"$'\n\n'"> ⚠️ $ATELIER_WARNING"
           fi
           body="$body"$'\n'"$(node "$ATELIER_DIR/lib/usage.mjs" marker /tmp/agent-usage-*.json || true)"
+          body="$body"$'\n'"$(node "$ATELIER_DIR/lib/etapes.mjs" marker /tmp/agent-etapes.json || true)"
           gh issue edit "$ISSUE" --add-label "agent:echec" || true
           gh issue comment "$ISSUE" --body "$body" || true
 

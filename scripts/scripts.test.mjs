@@ -112,6 +112,15 @@ test('open-pr : un caractère nul ne permet pas au résumé d\'imiter les donné
   assert.doesNotMatch(a.gh(), /<!--/);
 });
 
+test('open-pr : les étapes de Claude sont jointes au commentaire, nettoyées', () => {
+  const a = atelier();
+  writeFileSync(join(a.work, 'a.txt'), 'deux\n'); git(a.work, 'add', '-A');
+  writeFileSync(join(a.tmp, 'agent-etapes.json'), JSON.stringify({ moteur: 'claude', pirate: 1, etapes: [{ type: 'lu', texte: 'a.txt' }] }));
+  const r = a.run('open-pr.sh', ['claude', '3', 'test', a.config]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(a.gh().includes('<!-- atelier-etapes {"moteur":"claude","etapes":[{"type":"lu","texte":"a.txt"}]} -->'), a.gh());
+});
+
 test('open-pr : sans changement → un commentaire, aucune PR', () => {
   const a = atelier();
   const r = a.run('open-pr.sh', ['agy', '3', 'test', a.config]);
@@ -323,6 +332,12 @@ test('import-result : réussite → moteur, raison du tri, résumé et utilisati
   assert.equal(r.status, 0, r.stderr);
   assert.equal(m.output(), 'engine=agy\nreason=Antigravity : petite tâche\npret=oui\n');
   assert.deepEqual(readdirSync(m.pubTmp).sort(), ['agent-summary.md', 'agent-usage-agy.json']);
+});
+
+test('import-result : les étapes du moteur sont reprises', () => {
+  const m = resultat({ moteur: 'claude', code: 0, premierCode: 0 }, { 'agent-etapes.json': '{"moteur":"claude"}' });
+  m.lire(['claude', 'raison']);
+  assert.deepEqual(readdirSync(m.pubTmp), ['agent-etapes.json']);
 });
 
 test('import-result : la raison d\'un repli est écrite par l\'atelier', () => {
