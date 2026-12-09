@@ -1,0 +1,47 @@
+name: Atelier
+options:
+  bundleIdPrefix: com.nolansvt
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: fr
+packages:
+  AtelierCore:
+    path: AtelierCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Atelier:
+    type: application
+    platform: iOS
+    sources: [Atelier]
+    dependencies:
+      - package: AtelierCore
+    info:
+      path: Atelier/Info.plist
+      properties:
+        CFBundleDisplayName: Atelier
+        CFBundleDevelopmentRegion: fr
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nolansvt.atelier
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  Atelier:
+    build:
+      targets:
+        Atelier: all
+    run:
+      commandLineArguments:
+        "-demo": false
+    test:
+      targets: []

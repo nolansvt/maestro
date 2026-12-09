@@ -7,6 +7,11 @@ public struct GitHubError: LocalizedError, Equatable, Sendable {
     /// Le jeton est en cause : l'écran d'erreur propose d'ouvrir les Réglages.
     public var isTokenProblem: Bool { status == 401 }
 
+    public init(message: String, status: Int) {
+        self.message = message
+        self.status = status
+    }
+
     static func from(status: Int) -> GitHubError {
         let messages = [
             401: "Jeton GitHub refusé : vérifie-le dans Réglages.",
@@ -64,7 +69,7 @@ public struct JSONFile: Equatable, Sendable {
 public actor GitHubClient {
     private let token: String
     private let transport: HTTPTransport
-    public let atelierRepo: String
+    public nonisolated let atelierRepo: String
     private var login: String?
     private let api = URL(string: "https://api.github.com")!
 

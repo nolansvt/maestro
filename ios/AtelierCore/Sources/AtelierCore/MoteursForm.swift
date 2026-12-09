@@ -1,0 +1,51 @@
+import Foundation
+
+/// Champs éditables des réglages moteurs ; `apply` les réécrit dans la config sans perdre les autres clés.
+public struct MoteursForm: Equatable, Sendable {
+    public var moteur: String
+    public var seuil: Int
+    public var designVersAntigravity: Bool
+    public var motsGros: String
+    public var motsPetits: String
+    public var motsDesign: String
+    public var claudeModele: String
+    public var etapesMax: Int
+    public var agyModele: String
+    public var repliSurClaude: Bool
+    public var branche: String
+
+    public static let brancheParDefaut = "agent/{issue}-{moteur}-{run}"
+
+    public init(_ c: JSONValue) {
+        let words = { (key: String) in (c[path: "tri", key]?.stringArray ?? []).joined(separator: ", ") }
+        moteur = c[path: "moteurParDefaut"]?.stringValue ?? "auto"
+        seuil = c[path: "tri", "seuil"]?.intValue ?? 3
+        designVersAntigravity = c[path: "tri", "designVersAntigravity"]?.boolValue ?? true
+        motsGros = words("motsGros")
+        motsPetits = words("motsPetits")
+        motsDesign = words("motsDesign")
+        claudeModele = c[path: "claude", "modele"]?.stringValue ?? "sonnet"
+        etapesMax = c[path: "claude", "etapesMax"]?.intValue ?? 15
+        agyModele = c[path: "antigravity", "modele"]?.stringValue ?? ""
+        repliSurClaude = c[path: "antigravity", "repliSurClaude"]?.boolValue ?? true
+        branche = c[path: "resultat", "branche"]?.stringValue ?? Self.brancheParDefaut
+    }
+
+    public func apply(to base: JSONValue) -> JSONValue {
+        let clean = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let words = { (s: String) in JSONValue.array(parseWords(s).map(JSONValue.string)) }
+        var c = base
+        c[path: "moteurParDefaut"] = .string(moteur)
+        c[path: "tri", "seuil"] = .number(Double(seuil))
+        c[path: "tri", "designVersAntigravity"] = .bool(designVersAntigravity)
+        c[path: "tri", "motsGros"] = words(motsGros)
+        c[path: "tri", "motsPetits"] = words(motsPetits)
+        c[path: "tri", "motsDesign"] = words(motsDesign)
+        c[path: "claude", "modele"] = .string(clean(claudeModele).isEmpty ? "sonnet" : clean(claudeModele))
+        c[path: "claude", "etapesMax"] = .number(Double(etapesMax))
+        c[path: "antigravity", "modele"] = .string(clean(agyModele))
+        c[path: "antigravity", "repliSurClaude"] = .bool(repliSurClaude)
+        c[path: "resultat", "branche"] = .string(clean(branche).isEmpty ? Self.brancheParDefaut : clean(branche))
+        return c
+    }
+}
