@@ -4,10 +4,12 @@ import { GitHub } from './github.mjs';
 import { fake, spy, router } from './test-helpers.mjs';
 
 const issuesAvecPR = () => router([
+  [/^\/user$/, 200, { login: 'a' }],
   [/\/repos\/a\/b\/issues$/, 200, [{ number: 1, title: 'T', labels: [{ name: 'agy' }] }, { number: 2, title: 'PR', pull_request: {}, labels: [] }]],
-  [/\/repos\/a\/b\/pulls$/, 200, [{ html_url: 'https://pr/5', body: 'Closes #1\n\nrésumé', state: 'open' }]],
+  [/\/repos\/a\/b\/pulls$/, 200, [{ html_url: 'https://pr/5', body: 'Closes #1\n\nrésumé', state: 'open', head: { repo: { full_name: 'a/b' } } }]],
 ]);
 const issuesAvecLabel = (label) => router([
+  [/^\/user$/, 200, { login: 'a' }],
   [/\/repos\/a\/b\/issues$/, 200, [{ number: 1, title: 'T', labels: [{ name: label }, { name: 'claude' }] }]],
   [/\/repos\/a\/b\/pulls$/, 200, []],
 ]);
@@ -22,7 +24,7 @@ test('writeJson encode en base64 et passe le sha', async () => { const f = spy(2
 // Compléments.
 test('en-têtes', async () => { const f = spy(200, []); await new GitHub('tok', f).listRequests('a/b').catch(() => {}); assert.equal(f.calls[0].init.headers.Authorization, 'Bearer tok'); assert.equal(f.calls[0].init.headers.Accept, 'application/vnd.github+json'); });
 test('PR exclues, moteur et lien lus', async () => { const r = await new GitHub('t', issuesAvecPR()).listRequests('a/b'); assert.equal(r.length, 1); assert.equal(r[0].engine, 'agy'); assert.equal(r[0].prUrl, 'https://pr/5'); });
-test('sans label ni PR → en-attente', async () => { const r = await new GitHub('t', router([[/issues$/, 200, [{ number: 3, title: 'X', labels: [] }]], [/pulls$/, 200, []]])).listRequests('a/b'); assert.deepEqual([r[0].state, r[0].engine, r[0].prUrl], ['en-attente', null, null]); });
+test('sans label ni PR → en-attente', async () => { const r = await new GitHub('t', router([[/^\/user$/, 200, { login: 'a' }], [/issues$/, 200, [{ number: 3, title: 'X', labels: [] }]], [/pulls$/, 200, []]])).listRequests('a/b'); assert.deepEqual([r[0].state, r[0].engine, r[0].prUrl], ['en-attente', null, null]); });
 test('échec', async () => { const r = await new GitHub('t', issuesAvecLabel('agent:echec')).listRequests('a/b'); assert.equal(r[0].state, 'echec'); });
 test('listRepos : actif si agents.yml existe', async () => {
   const f = router([
@@ -44,3 +46,19 @@ test('accents conservés aller-retour', async () => {
   assert.deepEqual(r, { data: { mot: 'sécurité' }, sha: 'z' });
 });
 test('réseau coupé → message français', async () => await assert.rejects(new GitHub('t', async () => { throw new TypeError('fetch failed'); }).listRepos(), /GitHub injoignable/));
+
+// Revue finale (I3) : seules les issues du propriétaire, seules les PR du dépôt lui-même.
+test('listRequests filtre par créateur = moi', async () => {
+  const f = router([[/^\/user$/, 200, { login: 'moi' }], [/issues$/, 200, []], [/pulls$/, 200, []]]);
+  await new GitHub('t', f).listRequests('moi/p');
+  assert.match(f.calls.find((c) => c.url.includes('/issues')).url, /[?&]creator=moi(&|$)/);
+});
+test('PR d\'un fork ignorée', async () => {
+  const f = router([
+    [/^\/user$/, 200, { login: 'moi' }],
+    [/issues$/, 200, [{ number: 3, title: 'T', labels: [] }]],
+    [/pulls$/, 200, [{ html_url: 'https://fork', body: 'Closes #3', state: 'open', head: { repo: { full_name: 'inconnu/p' } } }]],
+  ]);
+  const r = await new GitHub('t', f).listRequests('moi/p');
+  assert.deepEqual([r[0].state, r[0].prUrl], ['en-attente', null]);
+});

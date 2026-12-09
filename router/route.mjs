@@ -10,7 +10,8 @@ export const normalize = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Mots (ou expressions) de la liste présents dans le texte, en mots entiers. */
-function found(normText, words = []) {
+function found(normText, words) {
+  if (!Array.isArray(words)) return [];
   return words.filter((w) => {
     const n = normalize(w).trim();
     return n && new RegExp(`(^|[^a-z0-9])${escape(n)}($|[^a-z0-9])`).test(normText);

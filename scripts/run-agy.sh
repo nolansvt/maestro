@@ -27,6 +27,8 @@ export AGY_PROMPT AGY_MODEL
 # Le texte entre apostrophes est évalué par le shell lancé par `script`, pas ici.
 # shellcheck disable=SC2016
 cmd='agy -p "$AGY_PROMPT" --dangerously-skip-permissions ${AGY_MODEL:+--model "$AGY_MODEL"} </dev/null'
-SHELL=/bin/bash timeout 30m script -qec "$cmd" /dev/null > /tmp/agent-raw.txt
+# Le moteur ne reçoit que sa propre clé, et aucun jeton GitHub.
+env -u CLAUDE_CODE_OAUTH_TOKEN -u GH_TOKEN -u GITHUB_TOKEN SHELL=/bin/bash \
+  timeout 30m script -qec "$cmd" /dev/null > /tmp/agent-raw.txt
 # Retire les codes de terminal et les retours chariot.
 sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' /tmp/agent-raw.txt > /tmp/agent-summary.md

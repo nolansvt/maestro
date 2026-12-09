@@ -20,3 +20,6 @@ test('mots entiers seulement', () => assert.equal(route({ text: 'puis rends la p
 test('vide → agy', () => assert.equal(route({ text: '', labels: [], config: C }).engine, 'agy'));
 test('seuil réglable', () => assert.equal(route({ text: 'api', labels: [], config: { ...C, tri: { ...C.tri, seuil: 5 } } }).engine, 'agy'));
 test('raison', () => assert.match(route({ text: 'couleur', labels: [], config: C }).reason, /^Antigravity : design/));
+
+// Revue finale (I2c) : une liste de mots mal typée dans .atelier.json ne doit pas faire planter le tri.
+test('liste de mots mal typée ignorée', () => assert.equal(route({ text: 'refonte', labels: [], config: { ...C, tri: { ...C.tri, motsGros: 'refonte', motsDesign: null } } }).engine, 'agy'));

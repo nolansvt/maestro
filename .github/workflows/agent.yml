@@ -1,5 +1,9 @@
 # Workflow réutilisable : tri, exécution par Claude ou Antigravity, pull request.
 # Appelé par .github/workflows/agents.yml de chaque projet activé.
+#
+# Sécurité : les moteurs tournent sans jeton GitHub (checkout sans identifiants, GH_TOKEN
+# seulement dans les étapes qui en ont besoin) et chacun ne reçoit que sa propre clé.
+# L'atelier est rangé hors du dossier de travail, pour que l'agent ne le voie ni ne le modifie.
 name: Agent
 
 on:
@@ -17,9 +21,10 @@ on:
 
 jobs:
   agent:
-    # Seul le propriétaire du dépôt déclenche les agents ; commentaires « /agent » sur une issue seulement.
+    # Seul le propriétaire déclenche les agents, et seulement sur ses propres issues.
     if: >-
-      github.event.sender.login == github.repository_owner && (
+      github.event.sender.login == github.repository_owner &&
+      github.event.issue.user.login == github.repository_owner && (
         (github.event_name == 'issues' && github.event.action == 'opened') ||
         (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
          startsWith(github.event.comment.body, '/agent'))
@@ -34,7 +39,6 @@ jobs:
       issues: write
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ github.event.issue.number }}
       ISSUE_TITLE: ${{ github.event.issue.title }}
       ISSUE_BODY: ${{ github.event.issue.body }}
@@ -43,6 +47,8 @@ jobs:
     steps:
       - name: Récupérer le projet
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Récupérer l'atelier
         uses: actions/checkout@v4
@@ -52,6 +58,12 @@ jobs:
           path: .atelier
           persist-credentials: false
 
+      - name: Ranger l'atelier hors du projet
+        run: |
+          mv .atelier "$RUNNER_TEMP/atelier"
+          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
+          echo "ATELIER_BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -59,16 +71,13 @@ jobs:
       - name: Réglages (défauts ← projet)
         id: config
         run: |
-          node .atelier/lib/config.mjs .atelier/atelier.config.json .atelier.json \
+          node "$ATELIER_DIR/lib/config.mjs" "$ATELIER_DIR/atelier.config.json" .atelier.json \
             > /tmp/atelier-config.json 2> /tmp/atelier-warning.txt
           {
             echo "warning<<ATELIER_EOF"
             cat /tmp/atelier-warning.txt
             echo "ATELIER_EOF"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Marquer en cours
-        run: gh issue edit "$ISSUE" --add-label "agent:en-cours" --remove-label "agent:echec" || true
 
       - name: Tri
         id: route
@@ -86,10 +95,19 @@ jobs:
             ISSUE_LABELS="$ISSUE_LABELS_RAW"
           fi
           export ISSUE_TEXT ISSUE_LABELS
-          node .atelier/router/route.mjs /tmp/atelier-config.json
+          node "$ATELIER_DIR/router/route.mjs" /tmp/atelier-config.json
+
+      - name: Marquer en cours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE: ${{ steps.route.outputs.engine }}
+        run: |
+          other=$([ "$ENGINE" = claude ] && echo agy || echo claude)
+          gh issue edit "$ISSUE" --add-label "agent:en-cours,$ENGINE" || true
+          gh issue edit "$ISSUE" --remove-label "agent:echec,$other" >/dev/null 2>&1 || true
 
       - name: Prompt
-        run: node .atelier/router/prompt.mjs /tmp/agent-prompt.md
+        run: node "$ATELIER_DIR/router/prompt.mjs" /tmp/agent-prompt.md
 
       - name: Exécution
         id: run
@@ -102,51 +120,75 @@ jobs:
           set +e
           engine="$ENGINE"
           reason="$REASON"
-          other=$([ "$engine" = claude ] && echo agy || echo claude)
-          gh issue edit "$ISSUE" --add-label "$engine" --remove-label "$other" >/dev/null 2>&1
-
           if [ "$engine" = agy ]; then
-            .atelier/scripts/run-agy.sh /tmp/agent-prompt.md /tmp/atelier-config.json
+            "$ATELIER_DIR/scripts/run-agy.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
             code=$?
             if [ "$code" -ne 0 ] && [ "$(jq -r '.antigravity.repliSurClaude' /tmp/atelier-config.json)" = true ]; then
               echo "::warning::Antigravity a échoué (code $code), repli sur Claude."
-              git checkout -- . && git clean -fdq -e .atelier/
+              git reset -q --hard "$ATELIER_BASE" && git clean -fdq
               engine=claude
               reason="$reason (repli : Antigravity a échoué)"
-              gh issue edit "$ISSUE" --add-label claude --remove-label agy >/dev/null 2>&1
-              .atelier/scripts/run-claude.sh /tmp/agent-prompt.md /tmp/atelier-config.json
+              "$ATELIER_DIR/scripts/run-claude.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
               code=$?
             fi
           else
-            .atelier/scripts/run-claude.sh /tmp/agent-prompt.md /tmp/atelier-config.json
+            "$ATELIER_DIR/scripts/run-claude.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
             code=$?
           fi
 
           {
             echo "engine=$engine"
             echo "reason=$reason"
-            echo "code=$code"
           } >> "$GITHUB_OUTPUT"
 
           if [ "$code" -ne 0 ]; then
             name=$([ "$engine" = claude ] && echo Claude || echo Antigravity)
             if [ "$code" -eq 2 ]; then
-              msg="Clé manquante — relance l'activation du projet depuis l'app Atelier."
+              echo "Clé manquante — relance l'activation du projet depuis l'app Atelier." > /tmp/agent-echec.md
             else
-              msg="$name a échoué (code $code). Journal : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+              echo "$name a échoué (code $code)." > /tmp/agent-echec.md
             fi
-            gh issue edit "$ISSUE" --add-label "agent:echec" >/dev/null 2>&1
-            gh issue comment "$ISSUE" --body "❌ $msg"
             exit 1
           fi
 
+      - name: Moteur final
+        if: steps.run.outputs.engine != '' && steps.run.outputs.engine != steps.route.outputs.engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue edit "$ISSUE" --add-label claude || true
+          gh issue edit "$ISSUE" --remove-label agy || true
+
       - name: Pull request
         env:
+          GH_TOKEN: ${{ github.token }}
           ENGINE: ${{ steps.run.outputs.engine }}
           REASON: ${{ steps.run.outputs.reason }}
           ATELIER_WARNING: ${{ steps.config.outputs.warning }}
-        run: .atelier/scripts/open-pr.sh "$ENGINE" "$ISSUE" "$REASON" /tmp/atelier-config.json
+        run: |
+          gh auth setup-git
+          "$ATELIER_DIR/scripts/open-pr.sh" "$ENGINE" "$ISSUE" "$REASON" /tmp/atelier-config.json
+
+      - name: Signaler l'échec
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATELIER_WARNING: ${{ steps.config.outputs.warning }}
+        run: |
+          if [ -s /tmp/agent-echec.md ]; then
+            msg=$(cat /tmp/agent-echec.md)
+          else
+            msg="L'agent s'est arrêté avant d'ouvrir la pull request."
+          fi
+          body="❌ $msg"$'\n'"Journal : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$ATELIER_WARNING" ]; then
+            body="$body"$'\n\n'"> ⚠️ $ATELIER_WARNING"
+          fi
+          gh issue edit "$ISSUE" --add-label "agent:echec" || true
+          gh issue comment "$ISSUE" --body "$body" || true
 
       - name: Retirer « en cours »
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh issue edit "$ISSUE" --remove-label "agent:en-cours" || true

@@ -18,7 +18,9 @@ fi
 model=$(jq -r '.claude.modele // "sonnet"' "$config")
 max_turns=$(jq -r '.claude.etapesMax // 15' "$config")
 
-claude -p "$(cat "$prompt_file")" \
+# Le moteur ne reçoit que sa propre clé, et aucun jeton GitHub.
+env -u GEMINI_API_KEY -u GH_TOKEN -u GITHUB_TOKEN \
+  claude -p "$(cat "$prompt_file")" \
   --model "$model" \
   --max-turns "$max_turns" \
   --dangerously-skip-permissions > /tmp/agent-summary.md

@@ -64,7 +64,8 @@ export class GitHub {
 
   /** Identifiant du propriétaire du jeton. */
   async me() {
-    return (await this.request('/user')).login;
+    this.login ??= (await this.request('/user')).login;
+    return this.login;
   }
 
   async listRepos() {
@@ -95,16 +96,18 @@ export class GitHub {
     await this.request(`/repos/${fullName}/issues/${number}/comments`, { method: 'POST', body: { body } });
   }
 
+  /** Demandes du propriétaire seulement ; PR ouvertes depuis ce dépôt seulement (pas depuis un fork). */
   async listRequests(fullName) {
+    const me = await this.me();
     const [issues, pulls] = await Promise.all([
-      this.request(`/repos/${fullName}/issues?state=all&per_page=30&sort=created&direction=desc`),
+      this.request(`/repos/${fullName}/issues?state=all&per_page=30&sort=created&direction=desc&creator=${encodeURIComponent(me)}`),
       this.request(`/repos/${fullName}/pulls?state=all&per_page=50&sort=created&direction=desc`),
     ]);
     return issues
       .filter((i) => !i.pull_request)
       .map((i) => {
         const labels = (i.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
-        const pr = pulls.find((p) => closes(p.body, i.number) && (p.state === 'open' || p.merged_at));
+        const pr = pulls.find((p) => closes(p.body, i.number) && (p.state === 'open' || p.merged_at) && p.head?.repo?.full_name === fullName);
         const state = labels.includes('agent:en-cours') ? 'en-cours'
           : labels.includes('agent:echec') ? 'echec'
           : pr ? 'pr-prete'
