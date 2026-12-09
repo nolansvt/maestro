@@ -20,3 +20,13 @@ jobs:
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
           ./actionlint -color
+
+  swift:
+    # Gratuit sur un dépôt public ; sauté tant que le dépôt est privé (minutes macOS ×10).
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests Swift
+        working-directory: ios/AtelierCore
+        run: swift test

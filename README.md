@@ -1,16 +1,16 @@
 # Atelier
 
-Une app pour l'iPhone qui confie du travail à **Claude Code** ou à **Antigravity** sur n'importe lequel de tes dépôts GitHub, Mac éteint. Tu écris ta demande, l'assistant (Gemini) la met au propre en issue, puis GitHub Actions la fait réaliser et ouvre une pull request.
+Une app iPhone (SwiftUI) qui confie du travail à **Claude Code** ou à **Antigravity** sur n'importe lequel de tes dépôts GitHub, Mac éteint. Tu écris ta demande, l'assistant (Gemini) la met au propre en issue, puis GitHub Actions la fait réaliser et ouvre une pull request.
 
 - **Auto** (par défaut) : le design, les images et les petites tâches partent chez Antigravity, les grosses chez Claude.
 - **Antigravity** ou **Claude** : tu choisis toi-même, sans tri.
 - Aucun crédit API payant : Claude passe par ton abonnement, Antigravity et l'assistant par la clé Gemini gratuite.
 
-Ce dépôt contient tout : les réglages par défaut, le tri, les workflows et l'app (`app/`, publiée sur GitHub Pages).
+Ce dépôt contient tout : les réglages par défaut, le tri, les workflows et l'app (`ios/`).
 
 ## Mise en route (une seule fois)
 
-Le dépôt doit être **public** : c'est nécessaire pour GitHub Pages gratuit et pour que tes autres dépôts puissent appeler son workflow. Il ne contient aucun secret.
+Le dépôt doit être **public** : chaque projet appelle son workflow et le récupère depuis Actions avec son propre jeton, qui ne peut pas lire un dépôt privé d'un autre. Il ne contient aucun secret.
 
 ### 1. Jeton Claude
 
@@ -38,8 +38,6 @@ Crée deux jetons *fine-grained* sur [github.com/settings/personal-access-tokens
 
 *Administration* sert à cocher pour toi « Allow GitHub Actions to create pull requests » sur chaque projet. Sans elle, l'activation laisse un avertissement dans son journal et une demande échouera avec un message t'invitant à cocher la case à la main (Settings › Actions › General).
 
-> **Attention :** l'app vit sur `https://<ton-compte>.github.io`, une adresse partagée par tous tes sites GitHub Pages. Un script présent sur l'un d'eux pourrait lire le jeton et la clé enregistrés dans l'app. Ne publie pas sur Pages de site qui charge des scripts tiers, ou sers l'app depuis un domaine à part (Settings › Pages › Custom domain).
-
 ### 4. Secrets de ce dépôt
 
 Dans Settings › Secrets and variables › Actions de ce dépôt, ajoute :
@@ -52,22 +50,26 @@ Dans Settings › Secrets and variables › Actions de ce dépôt, ajoute :
 
 L'activation recopie les deux premiers dans chaque projet activé.
 
-### 5. GitHub Pages
+### 5. Installer l'app sur l'iPhone
 
-Settings › Pages › Source : **GitHub Actions**. Le workflow « Publier l'app » met l'app en ligne à chaque modification de `app/` sur `main`, à l'adresse `https://<ton-compte>.github.io/<ce-dépôt>/`.
+Il faut un Mac avec Xcode et [xcodegen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
-### 6. L'app sur l'écran d'accueil
+```bash
+cd ios && xcodegen generate && open Atelier.xcodeproj
+```
 
-Ouvre cette adresse dans Safari, puis Partager › **Sur l'écran d'accueil**.
+Dans Xcode : cible **Atelier** › Signing & Capabilities › **Team** : ton identifiant Apple. Si Xcode refuse l'identifiant `com.nolansvt.atelier`, remplace-le par un nom à toi. Branche l'iPhone, active le mode développeur (Réglages › Confidentialité et sécurité), choisis-le comme destination, puis **Run**.
 
-### 7. Réglages de l'app
+Avec un identifiant Apple gratuit, l'app cesse de s'ouvrir au bout de 7 jours : rebranche l'iPhone et relance **Run**. Avec un compte développeur payant, elle tient un an.
 
-Au premier lancement, l'app s'ouvre sur Réglages : colle le jeton du téléphone (étape 3) et la clé Gemini (étape 2). Ils restent sur le téléphone. Si ce dépôt ne s'appelle pas `maestro`, indique son nom dans Réglages › App › Avancé.
+### 6. Réglages de l'app
+
+Au premier lancement, l'app s'ouvre sur Réglages : colle le jeton du téléphone (étape 3) et la clé Gemini (étape 2). Ils sont rangés dans le trousseau de l'iPhone, jamais dans un fichier ni sur GitHub. Si ce dépôt ne s'appelle pas `maestro`, indique son nom dans Réglages › Avancé.
 
 ## Utilisation
 
 1. **Projets** : touche **Activer** sur un dépôt. L'activation (une à deux minutes) ajoute `.github/workflows/agents.yml`, `AGENTS.md`, `@AGENTS.md` dans `CLAUDE.md`, les deux clés et les labels `claude`, `agy`, `agent:en-cours`, `agent:echec`. La relancer ne crée ni commit ni doublon.
-2. **Demande** : écris librement. L'assistant reformule ta demande, ou te pose quelques questions (Réglages › App). Tu peux aussi rédiger sans lui. Choisis le moteur, puis **Envoyer** : l'app crée l'issue.
+2. **Demande** : écris librement. L'assistant reformule ta demande, ou te pose quelques questions (Réglages › Assistant de rédaction). Tu peux aussi rédiger sans lui. Choisis le moteur, puis **Envoyer** : l'app crée l'issue.
 3. **Suivi** : l'état de chaque demande (en attente, en cours, PR prête, échec), le moteur, le lien vers la PR. **Continuer** ajoute un commentaire `/agent …` qui relance un agent et ouvre une nouvelle PR.
 
 Seuls tes propres commentaires, sur tes propres issues, déclenchent un agent ; le Suivi ne montre que tes issues. Un agent ne peut pas pousser sur `main` : il travaille sans aucun jeton GitHub, et c'est le workflow qui publie ensuite son travail sur une branche `agent/<issue>-<moteur>-<run>` avec une PR « Closes #N ». Chaque moteur ne reçoit que sa propre clé.
@@ -79,7 +81,7 @@ Dans le texte d'une demande, `#claude` ou `#agy` impose le moteur.
 - **Par défaut** : `atelier.config.json` dans ce dépôt, valable pour tous les projets.
 - **Ce projet** : `.atelier.json` à la racine du projet. Il ne contient que les valeurs qui diffèrent des défauts.
 
-Les deux se modifient dans l'app (Réglages › Par défaut / Ce projet). Un `.atelier.json` illisible n'empêche pas le travail : les réglages par défaut s'appliquent et un avertissement apparaît dans le commentaire de l'issue.
+Les deux se modifient dans l'app (Réglages › Moteurs › Par défaut / Ce projet). Un `.atelier.json` illisible n'empêche pas le travail : les réglages par défaut s'appliquent et un avertissement apparaît dans le commentaire de l'issue.
 
 | Réglage | Rôle | Défaut |
 |---|---|---|
@@ -110,15 +112,19 @@ Chaque projet activé a un `AGENTS.md`. Les agents le lisent avant de commencer 
 ## Développement
 
 ```bash
-npm test
+npm test                                  # tri, prompt, fusion des réglages (Node 20+)
+cd ios/AtelierCore && swift test          # cœur de l'app : client GitHub, assistant, réglages
 ```
 
-Node 20 ou plus, aucune dépendance. La CI lance aussi `shellcheck` et `actionlint`.
+La CI lance `npm test`, `shellcheck`, `actionlint` et les tests Swift (ces derniers seulement si le dépôt est public : un runner macOS coûte dix fois plus de minutes sur un dépôt privé).
+
+Pour essayer l'app sans compte, active l'argument `-demo` du schéma (Product › Scheme › Edit Scheme › Run › Arguments) : les réponses de GitHub et de Gemini sont simulées, rien ne part sur le réseau.
 
 | Dossier | Contenu |
 |---|---|
 | `lib/`, `router/` | Fusion des réglages, tri, prompt (utilisés par Actions) |
 | `scripts/` | Exécution de Claude et d'Antigravity, PR, activation |
 | `templates/` | Fichiers installés dans chaque projet |
-| `app/` | L'app iPhone (HTML/JS sans build) |
+| `ios/Atelier/` | L'app SwiftUI (écrans, thème, trousseau, mode démo) |
+| `ios/AtelierCore/` | Le cœur testé : API GitHub, assistant Gemini, réglages |
 | `docs/superpowers/` | Spec et plan d'origine |
