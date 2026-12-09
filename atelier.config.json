@@ -1,0 +1,15 @@
+{
+  "moteurParDefaut": "auto",
+  "tri": {
+    "seuil": 3,
+    "designVersAntigravity": true,
+    "motsGros": ["refonte", "architecture", "nouvelle fonctionnalite", "migration", "authentification",
+                 "base de donnees", "securite", "api", "refactor", "plusieurs pages"],
+    "motsPetits": ["typo", "faute", "texte", "renomme", "lien", "petit", "ajuste", "marge"],
+    "motsDesign": ["design", "couleur", "style", "css", "mise en page", "interface", "ui", "maquette",
+                   "animation", "police", "image", "illustration", "logo", "icone", "visuel"]
+  },
+  "claude": { "modele": "sonnet", "etapesMax": 15 },
+  "antigravity": { "modele": "", "repliSurClaude": true },
+  "resultat": { "branche": "agent/{issue}-{moteur}-{run}" }
+}
