@@ -1,0 +1,38 @@
+# Déclenché par l'app : active Atelier sur un projet.
+name: Activer un projet
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Dépôt à activer (nom ou propriétaire/nom)
+        type: string
+        required: true
+
+jobs:
+  activer:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Activer
+        env:
+          GH_TOKEN: ${{ secrets.ATELIER_GH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REPO_INPUT: ${{ inputs.repo }}
+        run: |
+          repo="$REPO_INPUT"
+          case "$repo" in
+            */*) ;;
+            *) repo="$GITHUB_REPOSITORY_OWNER/$repo" ;;
+          esac
+          if ! [[ "$repo" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "Nom de dépôt invalide : $repo" >&2
+            exit 1
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Secret ATELIER_GH_TOKEN absent de l'atelier." >&2
+            exit 2
+          fi
+          scripts/activate.sh "$repo"
