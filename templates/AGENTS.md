@@ -1,6 +1,6 @@
 # Notes pour les agents
 
-Ce fichier est lu par Claude Code et Antigravity avant chaque demande, et complété après.
+Ce fichier est lu par Claude Code, Antigravity et Codex avant chaque demande, et complété après.
 
 ## Conventions
 

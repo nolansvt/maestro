@@ -78,7 +78,7 @@ struct BadgeMoteur: View {
     let moteur: Engine
 
     var body: some View {
-        let couleur = moteur == .claude ? Theme.claude : Theme.agy
+        let couleur = switch moteur { case .claude: Theme.claude; case .agy: Theme.agy; case .codex: Theme.codex }
         Text(moteur.name)
             .font(.footnote.weight(.semibold))
             .foregroundStyle(couleur)

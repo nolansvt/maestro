@@ -11,5 +11,6 @@
   },
   "claude": { "modele": "sonnet", "etapesMax": 15 },
   "antigravity": { "modele": "", "repliSurClaude": true },
+  "codex": { "modele": "", "repliSurClaude": true },
   "resultat": { "branche": "agent/{issue}-{moteur}-{run}" }
 }

@@ -14,6 +14,7 @@ config=${4:?}
 case "$engine" in
   claude) name="Claude" ;;
   agy) name="Antigravity" ;;
+  codex) name="Codex" ;;
   *) echo "Moteur inconnu : $engine" >&2; exit 1 ;;
 esac
 

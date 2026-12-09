@@ -141,6 +141,7 @@ struct MoteursView: View {
                         Text("Auto (tri)").tag("auto")
                         Text("Antigravity").tag("agy")
                         Text("Claude").tag("claude")
+                        Text("Codex").tag("codex")
                     }
                 }
                 Section {
@@ -165,6 +166,14 @@ struct MoteursView: View {
                 Section("Antigravity") {
                     MenuModele(titre: "Modèle", liste: Modeles.antigravity, selection: binding.agyModele)
                     Toggle("Si Antigravity échoue, Claude prend le relais", isOn: binding.repliSurClaude)
+                }
+                Section {
+                    MenuModele(titre: "Modèle", liste: Modeles.codex, selection: binding.codexModele)
+                    Toggle("Si Codex échoue, Claude prend le relais", isOn: binding.codexRepliSurClaude)
+                } header: {
+                    Text("Codex")
+                } footer: {
+                    Text("Codex n'est jamais choisi par le tri : seulement avec « Codex » sur la demande, #codex, ou comme moteur du projet.")
                 }
                 Section {
                     TextField("agent/{issue}-{moteur}-{run}", text: binding.branche)
@@ -282,22 +291,34 @@ struct MoteursView: View {
     }
 }
 
-/// Choix d'un modèle dans un menu ; une valeur hors liste déjà enregistrée reste proposée.
+/// Choix d'un modèle dans un menu ; « Autre… » permet de saisir un identifiant hors liste.
 struct MenuModele: View {
     let titre: String
     let liste: [ChoixModele]
     @Binding var selection: String
+    @State private var saisie = false
 
     var body: some View {
-        Picker(titre, selection: $selection) {
-            ForEach(Modeles.options(liste, courant: selection)) { choix in
-                VStack(alignment: .leading) {
-                    Text(choix.nom)
-                    if !choix.detail.isEmpty { Text(choix.detail) }
+        Picker(titre, selection: Binding(
+            get: { saisie ? Modeles.autre : selection },
+            set: { valeur in
+                if valeur == Modeles.autre {
+                    saisie = true
+                } else {
+                    saisie = false
+                    selection = valeur
                 }
-                .tag(choix.id)
+            })) {
+            ForEach(Modeles.options(liste, courant: selection)) { choix in
+                Text(choix.nom).tag(choix.id)
             }
         }
         .pickerStyle(.menu)
+        if saisie {
+            TextField("Identifiant du modèle", text: $selection)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit { saisie = false }
+        }
     }
 }

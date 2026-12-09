@@ -17,12 +17,32 @@ public enum Modeles {
         ChoixModele(id: "haiku", nom: "Haiku", detail: "rapide, consomme peu"),
     ]
 
-    /// Modèles Gemini passés à `agy --model` ; vide : celui d'Antigravity.
+    /// Passés à `agy --model` ; vide : celui d'Antigravity. Identifiants relevés dans les guides de
+    /// fin 2026 (seuls les Gemini 3.8 Flash sont confirmés) : `agy models` donne ceux du compte.
     public static let antigravity = [
         ChoixModele(id: "", nom: "Par défaut", detail: "celui d'Antigravity"),
-        ChoixModele(id: "gemini-pro-latest", nom: "Gemini Pro", detail: "le plus capable, quota gratuit réduit"),
-        ChoixModele(id: "gemini-flash-latest", nom: "Gemini Flash", detail: "rapide"),
+        ChoixModele(id: "gemini-3.8-flash-high", nom: "Gemini 3.8 Flash, effort élevé"),
+        ChoixModele(id: "gemini-3.8-flash-medium", nom: "Gemini 3.8 Flash, effort moyen"),
+        ChoixModele(id: "gemini-3.8-flash-low", nom: "Gemini 3.8 Flash, effort faible"),
+        ChoixModele(id: "gemini-3.1-pro", nom: "Gemini 3.1 Pro"),
+        ChoixModele(id: "gemini-4-hydrogen", nom: "Gemini 4 Hydrogen"),
+        ChoixModele(id: "gemini-4-neon", nom: "Gemini 4 Neon"),
+        ChoixModele(id: "gemini-4-carbon", nom: "Gemini 4 Carbon"),
+        ChoixModele(id: "gemini-4-argon", nom: "Gemini 4 Argon"),
+        ChoixModele(id: "claude-sonnet-5.5", nom: "Claude Sonnet 5.5"),
+        ChoixModele(id: "claude-opus-5.5", nom: "Claude Opus 5.5"),
+        ChoixModele(id: "gpt-oss-120b", nom: "GPT-OSS 120B"),
     ]
+
+    /// Passés à `codex exec --model` ; vide : celui du compte ChatGPT. `codex debug models` les liste.
+    public static let codex = [
+        ChoixModele(id: "", nom: "Par défaut", detail: "celui du compte ChatGPT"),
+        ChoixModele(id: "gpt-6.1-sol", nom: "GPT-6.1 Sol"),
+        ChoixModele(id: "gpt-6-luna", nom: "GPT-6 Luna"),
+    ]
+
+    /// Valeur spéciale du menu : saisir un identifiant qui n'est pas dans la liste.
+    public static let autre = "\u{1}autre"
 
     /// Modèles Gemini de l'assistant de rédaction (clé gratuite).
     public static let assistant = [
@@ -31,10 +51,11 @@ public enum Modeles {
         ChoixModele(id: "gemini-pro-latest", nom: "Gemini Pro", detail: "plus fin, quota gratuit réduit"),
     ]
 
-    /// La liste, plus la valeur actuelle si elle n'y figure pas : rien n'est perdu.
+    /// La liste, la valeur actuelle si elle n'y figure pas (rien n'est perdu), puis « Autre… ».
     public static func options(_ liste: [ChoixModele], courant: String) -> [ChoixModele] {
         let valeur = courant.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !valeur.isEmpty, !liste.contains(where: { $0.id == valeur }) else { return liste }
-        return liste + [ChoixModele(id: valeur, nom: valeur)]
+        var out = liste
+        if !valeur.isEmpty, !liste.contains(where: { $0.id == valeur }) { out.append(ChoixModele(id: valeur, nom: valeur)) }
+        return out + [ChoixModele(id: autre, nom: "Autre…", detail: "saisir un identifiant")]
     }
 }

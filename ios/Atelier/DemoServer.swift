@@ -10,7 +10,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         ["number": 14, "title": "Refonte de l'authentification avec des sessions", "labels": [["name": "claude"], ["name": "agent:en-cours"]]],
         ["number": 13, "title": "Crée un logo pour la page d'accueil", "labels": [["name": "agy"]]],
         ["number": 12, "title": "Corrige la typo du README", "labels": [["name": "agy"], ["name": "agent:echec"]]],
-        ["number": 11, "title": "Ajoute une page contact", "labels": []],
+        ["number": 11, "title": "Ajoute une page contact", "labels": [["name": "codex"]]],
     ]
     private var surcharge: [String: Any]? = ["claude": ["etapesMax": 8]]
 

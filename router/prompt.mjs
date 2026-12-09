@@ -1,4 +1,4 @@
-// Prompt envoyé au moteur (Claude ou Antigravity).
+// Prompt envoyé au moteur (Claude, Antigravity ou Codex).
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

@@ -12,14 +12,15 @@ enum ModeAssistant: String, CaseIterable, Identifiable {
 }
 
 enum ChoixMoteur: String, CaseIterable, Identifiable {
-    case auto, agy, claude
+    case auto, agy, claude, codex
     var id: String { rawValue }
-    var nom: String { switch self { case .auto: "Auto"; case .agy: "Antigravity"; case .claude: "Claude" } }
+    var nom: String { switch self { case .auto: "Auto"; case .agy: "Antigravity"; case .claude: "Claude"; case .codex: "Codex" } }
     var explication: String {
         switch self {
         case .auto: "Le tri choisit : design et petites tâches chez Antigravity, grosses tâches chez Claude."
         case .agy: "Antigravity réalisera la demande, sans tri."
         case .claude: "Claude réalisera la demande, sans tri."
+        case .codex: "Codex réalisera la demande, sans tri. Si la connexion ChatGPT a expiré, Claude prend le relais."
         }
     }
 }

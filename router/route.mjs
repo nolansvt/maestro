@@ -1,8 +1,9 @@
 // Tri d'une demande entre Claude et Antigravity, selon la config fusionnée.
+// Codex n'est jamais choisi par le tri : seulement à la main (label, #codex) ou par défaut du projet.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const NAMES = { claude: 'Claude', agy: 'Antigravity' };
+const NAMES = { claude: 'Claude', agy: 'Antigravity', codex: 'Codex' };
 
 /** Minuscules, sans accents. */
 export const normalize = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -25,6 +26,7 @@ const engineOf = (v) => {
   const n = normalize(v).trim();
   if (n === 'claude') return 'claude';
   if (n === 'agy' || n === 'antigravity') return 'agy';
+  if (n === 'codex') return 'codex';
   return null;
 };
 
@@ -33,9 +35,9 @@ export function route({ text = '', labels = [], config }) {
   const raw = String(text ?? '');
   const norm = normalize(raw);
 
-  // 1. Choix manuel : label, puis #claude / #agy dans le texte.
-  const manual = labels.map(engineOf).find(Boolean)
-    ?? (/(^|\s)#claude\b/.test(norm) ? 'claude' : /(^|\s)#(agy|antigravity)\b/.test(norm) ? 'agy' : null);
+  // 1. Choix manuel : label, puis #claude / #agy / #codex dans le texte.
+  const tag = norm.match(/(?:^|\s)#(claude|agy|antigravity|codex)\b/);
+  const manual = labels.map(engineOf).find(Boolean) ?? (tag ? engineOf(tag[1]) : null);
   if (manual) return { engine: manual, score: 0, reason: `Choix manuel : ${NAMES[manual]}` };
 
   // 2. Moteur imposé par les réglages.

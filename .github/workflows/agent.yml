@@ -1,4 +1,4 @@
-# Workflow réutilisable : tri, exécution par Claude ou Antigravity, pull request.
+# Workflow réutilisable : tri, exécution par Claude, Antigravity ou Codex, pull request.
 # Appelé par .github/workflows/agents.yml de chaque projet activé.
 #
 # Sécurité : les moteurs tournent sans jeton GitHub (checkout sans identifiants, GH_TOKEN
@@ -17,6 +17,8 @@ on:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
       GEMINI_API_KEY:
+        required: false
+      CODEX_AUTH_JSON:
         required: false
 
 jobs:
@@ -84,8 +86,8 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
             ISSUE_TEXT="$COMMENT_BODY"
-            # Un #claude / #agy dans le commentaire l'emporte sur le moteur précédent.
-            if grep -qiE '(^|[[:space:]])#(claude|agy|antigravity)\b' <<<"$COMMENT_BODY"; then
+            # Un #claude / #agy / #codex dans le commentaire l'emporte sur le moteur précédent.
+            if grep -qiE '(^|[[:space:]])#(claude|agy|antigravity|codex)\b' <<<"$COMMENT_BODY"; then
               ISSUE_LABELS=""
             else
               ISSUE_LABELS="$ISSUE_LABELS_RAW"
@@ -102,9 +104,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ENGINE: ${{ steps.route.outputs.engine }}
         run: |
-          other=$([ "$ENGINE" = claude ] && echo agy || echo claude)
+          others=$(printf '%s\n' claude agy codex | grep -vx "$ENGINE" | paste -sd, -)
           gh issue edit "$ISSUE" --add-label "agent:en-cours,$ENGINE" || true
-          gh issue edit "$ISSUE" --remove-label "agent:echec,$other" >/dev/null 2>&1 || true
+          gh issue edit "$ISSUE" --remove-label "agent:echec,$others" >/dev/null 2>&1 || true
 
       - name: Prompt
         run: node "$ATELIER_DIR/router/prompt.mjs" /tmp/agent-prompt.md
@@ -116,22 +118,30 @@ jobs:
           REASON: ${{ steps.route.outputs.reason }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
         run: |
           set +e
           engine="$ENGINE"
           reason="$REASON"
-          if [ "$engine" = agy ]; then
-            "$ATELIER_DIR/scripts/run-agy.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
-            code=$?
-            if [ "$code" -ne 0 ] && [ "$(jq -r '.antigravity.repliSurClaude' /tmp/atelier-config.json)" = true ]; then
-              echo "::warning::Antigravity a échoué (code $code), repli sur Claude."
-              git reset -q --hard "$ATELIER_BASE" && git clean -fdq
-              engine=claude
-              reason="$reason (repli : Antigravity a échoué)"
-              "$ATELIER_DIR/scripts/run-claude.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
-              code=$?
+          nom() { case "$1" in claude) echo Claude ;; agy) echo Antigravity ;; codex) echo Codex ;; esac; }
+          section() { case "$1" in agy) echo antigravity ;; *) echo "$1" ;; esac; }
+          case "$engine" in
+            agy) script=run-agy.sh ;;
+            codex) script=run-codex.sh ;;
+            *) script=run-claude.sh ;;
+          esac
+          "$ATELIER_DIR/scripts/$script" /tmp/agent-prompt.md /tmp/atelier-config.json
+          code=$?
+          if [ "$code" -ne 0 ] && [ "$engine" != claude ] \
+             && [ "$(jq -r ".$(section "$engine").repliSurClaude" /tmp/atelier-config.json)" = true ]; then
+            echo "::warning::$(nom "$engine") a échoué (code $code), repli sur Claude."
+            git reset -q --hard "$ATELIER_BASE" && git clean -fdq
+            if [ "$engine" = codex ] && [ "$code" -eq 3 ]; then
+              reason="$reason (repli : connexion ChatGPT de Codex expirée, refais codex login et mets à jour CODEX_AUTH_JSON)"
+            else
+              reason="$reason (repli : $(nom "$engine") a échoué)"
             fi
-          else
+            engine=claude
             "$ATELIER_DIR/scripts/run-claude.sh" /tmp/agent-prompt.md /tmp/atelier-config.json
             code=$?
           fi
@@ -142,11 +152,12 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           if [ "$code" -ne 0 ]; then
-            name=$([ "$engine" = claude ] && echo Claude || echo Antigravity)
-            if [ "$code" -eq 2 ]; then
-              echo "Clé manquante — relance l'activation du projet depuis l'app Atelier." > /tmp/agent-echec.md
+            if [ "$engine" = codex ] && [ "$code" -eq 3 ]; then
+              echo "Connexion ChatGPT de Codex expirée : refais codex login sur ton ordinateur, puis mets à jour le secret CODEX_AUTH_JSON (voir le guide)." > /tmp/agent-echec.md
+            elif [ "$code" -eq 2 ]; then
+              echo "Clé manquante pour $(nom "$engine") — relance l'activation du projet depuis l'app Atelier." > /tmp/agent-echec.md
             else
-              echo "$name a échoué (code $code)." > /tmp/agent-echec.md
+              echo "$(nom "$engine") a échoué (code $code)." > /tmp/agent-echec.md
             fi
             exit 1
           fi
@@ -157,7 +168,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue edit "$ISSUE" --add-label claude || true
-          gh issue edit "$ISSUE" --remove-label agy || true
+          gh issue edit "$ISSUE" --remove-label agy,codex || true
 
       - name: Pull request
         env:

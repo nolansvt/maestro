@@ -23,3 +23,7 @@ test('raison', () => assert.match(route({ text: 'couleur', labels: [], config: C
 
 // Revue finale (I2c) : une liste de mots mal typée dans .atelier.json ne doit pas faire planter le tri.
 test('liste de mots mal typée ignorée', () => assert.equal(route({ text: 'refonte', labels: [], config: { ...C, tri: { ...C.tri, motsGros: 'refonte', motsDesign: null } } }).engine, 'agy'));
+test('label codex', () => assert.equal(route({ text: 'refonte architecture', labels: ['codex'], config: C }).engine, 'codex'));
+test('#codex dans le texte', () => assert.deepEqual(route({ text: 'ajoute une page #codex', labels: [], config: C }), { engine: 'codex', score: 0, reason: 'Choix manuel : Codex' }));
+test('moteurParDefaut codex', () => assert.equal(route({ text: 'typo', labels: [], config: { ...C, moteurParDefaut: 'codex' } }).reason, 'Moteur par défaut du projet : Codex'));
+test('le tri auto ne choisit jamais codex', () => assert.notEqual(route({ text: 'refonte '.repeat(50), labels: [], config: C }).engine, 'codex'));

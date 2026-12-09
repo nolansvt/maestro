@@ -2,6 +2,7 @@
 # Active Atelier sur un projet : workflow appelant, AGENTS.md, CLAUDE.md, secrets et labels.
 # Usage : activate.sh <propriétaire/dépôt>
 # Variables : GH_TOKEN (jeton de l'atelier), CLAUDE_CODE_OAUTH_TOKEN, GEMINI_API_KEY,
+#             CODEX_AUTH_JSON (facultatif : Codex),
 #             ATELIER_REPO (défaut : $GITHUB_REPOSITORY).
 set -euo pipefail
 
@@ -44,9 +45,13 @@ fi
 
 printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo "$repo"
 printf '%s' "$GEMINI_API_KEY" | gh secret set GEMINI_API_KEY --repo "$repo"
+if [ -n "${CODEX_AUTH_JSON:-}" ]; then
+  printf '%s' "$CODEX_AUTH_JSON" | gh secret set CODEX_AUTH_JSON --repo "$repo"
+fi
 
 gh label create claude --repo "$repo" --color D97757 --description "Confié à Claude Code" --force
 gh label create agy --repo "$repo" --color 4285F4 --description "Confié à Antigravity" --force
+gh label create codex --repo "$repo" --color 7C5CC4 --description "Confié à Codex" --force
 gh label create "agent:en-cours" --repo "$repo" --color FBCA04 --description "Un agent travaille" --force
 gh label create "agent:echec" --repo "$repo" --color B60205 --description "L'agent a échoué" --force
 

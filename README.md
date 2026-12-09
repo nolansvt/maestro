@@ -1,10 +1,10 @@
 # Atelier
 
-Une app iPhone (SwiftUI) qui confie du travail à **Claude Code** ou à **Antigravity** sur n'importe lequel de tes dépôts GitHub, Mac éteint. Tu écris ta demande, l'assistant (Gemini) la met au propre en issue, puis GitHub Actions la fait réaliser et ouvre une pull request.
+Une app iPhone (SwiftUI) qui confie du travail à **Claude Code**, **Antigravity** ou **Codex** sur n'importe lequel de tes dépôts GitHub, Mac éteint. Tu écris ta demande, l'assistant (Gemini) la met au propre en issue, puis GitHub Actions la fait réaliser et ouvre une pull request.
 
 - **Auto** (par défaut) : le design, les images et les petites tâches partent chez Antigravity, les grosses chez Claude.
-- **Antigravity** ou **Claude** : tu choisis toi-même, sans tri.
-- Aucun crédit API payant : Claude passe par ton abonnement, Antigravity et l'assistant par la clé Gemini gratuite.
+- **Antigravity**, **Claude** ou **Codex** : tu choisis toi-même, sans tri. Le tri automatique ne choisit jamais Codex.
+- Aucun crédit API payant : Claude passe par ton abonnement, Codex par ton abonnement ChatGPT, Antigravity et l'assistant par la clé Gemini gratuite.
 
 Ce dépôt contient tout : les réglages par défaut, le tri, les workflows et l'app (`ios/`).
 
@@ -47,8 +47,27 @@ Dans Settings › Secrets and variables › Actions de ce dépôt, ajoute :
 | `CLAUDE_CODE_OAUTH_TOKEN` | le jeton de l'étape 1 |
 | `GEMINI_API_KEY` | la clé de l'étape 2 |
 | `ATELIER_GH_TOKEN` | le jeton de l'atelier (étape 3) |
+| `CODEX_AUTH_JSON` | facultatif, pour Codex : voir ci-dessous |
 
-L'activation recopie les deux premiers dans chaque projet activé.
+L'activation recopie `CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY` et, s'il existe, `CODEX_AUTH_JSON` dans chaque projet activé.
+
+#### Codex (facultatif)
+
+Codex utilise ton abonnement ChatGPT, sans clé API. Sur ton Mac :
+
+```bash
+npm i -g @openai/codex
+```
+
+```bash
+codex login
+```
+
+```bash
+base64 -i ~/.codex/auth.json | pbcopy
+```
+
+Colle le résultat dans le secret `CODEX_AUTH_JSON`, puis réactive les projets. Ce fichier donne accès à ton compte ChatGPT : ne le mets que dans tes propres dépôts privés. Quand la connexion expire (environ une semaine sans usage), l'issue le signale et Claude prend le relais : refais `codex login` puis mets le secret à jour.
 
 ### 5. Installer l'app sur l'iPhone
 
@@ -68,13 +87,13 @@ Au premier lancement, l'app s'ouvre sur Réglages : colle le jeton du téléphon
 
 ## Utilisation
 
-1. **Projets** : touche **Activer** sur un dépôt. L'activation (une à deux minutes) ajoute `.github/workflows/agents.yml`, `AGENTS.md`, `@AGENTS.md` dans `CLAUDE.md`, les deux clés et les labels `claude`, `agy`, `agent:en-cours`, `agent:echec`. La relancer ne crée ni commit ni doublon.
+1. **Projets** : touche **Activer** sur un dépôt. L'activation (une à deux minutes) ajoute `.github/workflows/agents.yml`, `AGENTS.md`, `@AGENTS.md` dans `CLAUDE.md`, les clés et les labels `claude`, `agy`, `codex`, `agent:en-cours`, `agent:echec`. La relancer ne crée ni commit ni doublon.
 2. **Demande** : écris librement. L'assistant reformule ta demande, ou te pose quelques questions (Réglages › Assistant de rédaction). Tu peux aussi rédiger sans lui. Choisis le moteur, puis **Envoyer** : l'app crée l'issue.
 3. **Suivi** : l'état de chaque demande (en attente, en cours, PR prête, échec), le moteur, le lien vers la PR. **Continuer** ajoute un commentaire `/agent …` qui relance un agent et ouvre une nouvelle PR.
 
 Seuls tes propres commentaires, sur tes propres issues, déclenchent un agent ; le Suivi ne montre que tes issues. Un agent ne peut pas pousser sur `main` : il travaille sans aucun jeton GitHub, et c'est le workflow qui publie ensuite son travail sur une branche `agent/<issue>-<moteur>-<run>` avec une PR « Closes #N ». Chaque moteur ne reçoit que sa propre clé.
 
-Dans le texte d'une demande, `#claude` ou `#agy` impose le moteur.
+Dans le texte d'une demande, `#claude`, `#agy` ou `#codex` impose le moteur.
 
 ## Réglages des moteurs
 
@@ -85,7 +104,7 @@ Les deux se modifient dans l'app (Réglages › Moteurs › Par défaut / Ce pro
 
 | Réglage | Rôle | Défaut |
 |---|---|---|
-| `moteurParDefaut` | `auto`, `claude` ou `agy` | `auto` |
+| `moteurParDefaut` | `auto`, `claude`, `agy` ou `codex` | `auto` |
 | `tri.seuil` | Score à partir duquel Claude prend la tâche | `3` |
 | `tri.designVersAntigravity` | Le design et les images vont chez Antigravity, même s'ils sont gros | `true` |
 | `tri.motsGros` / `motsPetits` / `motsDesign` | Mots qui orientent le tri (sans accents ni majuscules) | voir le fichier |
@@ -93,13 +112,17 @@ Les deux se modifient dans l'app (Réglages › Moteurs › Par défaut / Ce pro
 | `claude.etapesMax` | Nombre d'étapes maximum : moins d'étapes, moins de tokens | `15` |
 | `antigravity.modele` | Modèle Antigravity (vide : celui par défaut) | vide |
 | `antigravity.repliSurClaude` | Claude reprend si Antigravity échoue | `true` |
+| `codex.modele` | Modèle Codex (vide : celui du compte ChatGPT) | vide |
+| `codex.repliSurClaude` | Claude reprend si Codex échoue | `true` |
 | `resultat.branche` | Nom des branches (`{issue}`, `{moteur}`, `{run}`) | `agent/{issue}-{moteur}-{run}` |
+
+Les modèles se choisissent dans un menu ; « Autre… » permet de saisir un identifiant absent de la liste. Ceux qu'Antigravity et Codex acceptent dépendent de ton abonnement : `agy models` et `codex debug models` les listent.
 
 Le score du tri : +3 par mot de grosse tâche, −2 par mot de petite tâche, +1 tous les 400 caractères, +2 si la demande cite plus de 3 fichiers. La raison du choix est écrite dans le commentaire de l'issue.
 
 ## Notes partagées entre moteurs
 
-Chaque projet activé a un `AGENTS.md`. Les agents le lisent avant de commencer (conventions du projet) et y ajoutent une ligne au « Journal » après chaque intervention. C'est ce qui relie Claude et Antigravity d'une demande à l'autre.
+Chaque projet activé a un `AGENTS.md`. Les agents le lisent avant de commencer (conventions du projet) et y ajoutent une ligne au « Journal » après chaque intervention. C'est ce qui relie Claude, Antigravity et Codex d'une demande à l'autre.
 
 ## En cas de problème
 
@@ -123,7 +146,7 @@ Pour essayer l'app sans compte, active l'argument `-demo` du schéma (Product �
 | Dossier | Contenu |
 |---|---|
 | `lib/`, `router/` | Fusion des réglages, tri, prompt (utilisés par Actions) |
-| `scripts/` | Exécution de Claude et d'Antigravity, PR, activation |
+| `scripts/` | Exécution de Claude, d'Antigravity et de Codex, PR, activation |
 | `templates/` | Fichiers installés dans chaque projet |
 | `ios/Atelier/` | L'app SwiftUI (écrans, thème, trousseau, mode démo) |
 | `ios/AtelierCore/` | Le cœur testé : API GitHub, assistant Gemini, réglages |

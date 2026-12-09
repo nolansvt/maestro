@@ -30,9 +30,11 @@ public struct GitHubError: LocalizedError, Equatable, Sendable {
 }
 
 public enum Engine: String, Sendable, CaseIterable, Identifiable {
-    case agy, claude
+    case agy, claude, codex
     public var id: String { rawValue }
-    public var name: String { self == .claude ? "Claude" : "Antigravity" }
+    public var name: String {
+        switch self { case .agy: "Antigravity"; case .claude: "Claude"; case .codex: "Codex" }
+    }
 }
 
 public enum RequestState: String, Sendable {
@@ -189,7 +191,7 @@ public actor GitHubClient {
                 : labels.contains("agent:echec") ? .echec
                 : pr != nil ? .prPrete
                 : issue.state == "closed" ? .fermee : .enAttente
-            let engine: Engine? = labels.contains("claude") ? .claude : labels.contains("agy") ? .agy : nil
+            let engine = Engine.allCases.first { labels.contains($0.rawValue) }
             return AgentRequest(number: issue.number, title: issue.title, engine: engine, state: state, prURL: pr.flatMap { URL(string: $0.html_url) })
         }
     }

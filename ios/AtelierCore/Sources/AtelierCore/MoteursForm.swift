@@ -12,6 +12,8 @@ public struct MoteursForm: Equatable, Sendable {
     public var etapesMax: Int
     public var agyModele: String
     public var repliSurClaude: Bool
+    public var codexModele: String
+    public var codexRepliSurClaude: Bool
     public var branche: String
 
     public static let brancheParDefaut = "agent/{issue}-{moteur}-{run}"
@@ -19,7 +21,7 @@ public struct MoteursForm: Equatable, Sendable {
     public init(_ c: JSONValue) {
         let words = { (key: String) in (c[path: "tri", key]?.stringArray ?? []).joined(separator: ", ") }
         let m = c[path: "moteurParDefaut"]?.stringValue ?? "auto"
-        moteur = ["auto", "agy", "claude"].contains(m) ? m : "auto"
+        moteur = ["auto", "agy", "claude", "codex"].contains(m) ? m : "auto"
         seuil = c[path: "tri", "seuil"]?.intValue ?? 3
         designVersAntigravity = c[path: "tri", "designVersAntigravity"]?.boolValue ?? true
         motsGros = words("motsGros")
@@ -29,6 +31,8 @@ public struct MoteursForm: Equatable, Sendable {
         etapesMax = c[path: "claude", "etapesMax"]?.intValue ?? 15
         agyModele = c[path: "antigravity", "modele"]?.stringValue ?? ""
         repliSurClaude = c[path: "antigravity", "repliSurClaude"]?.boolValue ?? true
+        codexModele = c[path: "codex", "modele"]?.stringValue ?? ""
+        codexRepliSurClaude = c[path: "codex", "repliSurClaude"]?.boolValue ?? true
         branche = c[path: "resultat", "branche"]?.stringValue ?? Self.brancheParDefaut
     }
 
@@ -46,6 +50,11 @@ public struct MoteursForm: Equatable, Sendable {
         c[path: "claude", "etapesMax"] = .number(Double(etapesMax))
         c[path: "antigravity", "modele"] = .string(clean(agyModele))
         c[path: "antigravity", "repliSurClaude"] = .bool(repliSurClaude)
+        // Section ajoutée seulement si elle existe déjà ou change : un réglage d'avant Codex reste intact.
+        if base[path: "codex"] != nil || !clean(codexModele).isEmpty || !codexRepliSurClaude {
+            c[path: "codex", "modele"] = .string(clean(codexModele))
+            c[path: "codex", "repliSurClaude"] = .bool(codexRepliSurClaude)
+        }
         c[path: "resultat", "branche"] = .string(clean(branche).isEmpty ? Self.brancheParDefaut : clean(branche))
         return c
     }

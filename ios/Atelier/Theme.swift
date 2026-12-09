@@ -36,6 +36,7 @@ enum Theme {
     static let echec = dynamic(light: 0xB3392A, dark: 0xE0705F)
     static let claude = dynamic(light: 0xA9532E, dark: 0xE3A587)
     static let agy = dynamic(light: 0x2F5FA8, dark: 0x8FB3E8)
+    static let codex = dynamic(light: 0x6A4FB0, dark: 0xB9A3E8)
 
     enum Espace {
         static let s: CGFloat = 8, m: CGFloat = 16, l: CGFloat = 24, xl: CGFloat = 32

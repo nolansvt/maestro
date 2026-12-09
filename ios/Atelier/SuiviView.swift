@@ -141,7 +141,7 @@ struct SuiteView: View {
                 } header: {
                     Text(demande.title)
                 } footer: {
-                    Text("Repart de la branche principale et ouvre une nouvelle PR. Ajoute #claude ou #agy pour changer de moteur.")
+                    Text("Repart de la branche principale et ouvre une nouvelle PR. Ajoute #claude, #agy ou #codex pour changer de moteur.")
                 }
                 if let erreur { Section { ErreurView(erreur: erreur) } }
             }
