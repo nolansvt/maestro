@@ -32,12 +32,7 @@ struct ReglagesView: View {
                     }
                     Stepper("Questions au maximum : \(model.maxQuestions)", value: $model.maxQuestions, in: 1...10)
                         .disabled(model.modeAssistant == .reformuler)
-                    LabeledContent("Modèle") {
-                        TextField(Assistant.defaultModel, text: $model.modele)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
+                    MenuModele(titre: "Modèle", liste: Modeles.assistant, selection: $model.modele)
                 }
 
                 Section {
@@ -160,7 +155,7 @@ struct MoteursView: View {
                     Text("Score : +3 par mot de grosse tâche, −2 par mot de petite tâche, +1 tous les 400 caractères. Au-dessus du seuil, Claude prend la tâche.")
                 }
                 Section {
-                    LabeledContent("Modèle") { TextField("sonnet", text: binding.claudeModele).multilineTextAlignment(.trailing).textInputAutocapitalization(.never) }
+                    MenuModele(titre: "Modèle", liste: Modeles.claude, selection: binding.claudeModele)
                     Stepper("Étapes au maximum : \(binding.wrappedValue.etapesMax)", value: binding.etapesMax, in: 1...50)
                 } header: {
                     Text("Claude")
@@ -168,7 +163,7 @@ struct MoteursView: View {
                     Text("Moins d'étapes, moins de tokens consommés.")
                 }
                 Section("Antigravity") {
-                    LabeledContent("Modèle") { TextField("par défaut", text: binding.agyModele).multilineTextAlignment(.trailing).textInputAutocapitalization(.never) }
+                    MenuModele(titre: "Modèle", liste: Modeles.antigravity, selection: binding.agyModele)
                     Toggle("Si Antigravity échoue, Claude prend le relais", isOn: binding.repliSurClaude)
                 }
                 Section {
@@ -284,5 +279,25 @@ struct MoteursView: View {
         } catch {
             erreur = error
         }
+    }
+}
+
+/// Choix d'un modèle dans un menu ; une valeur hors liste déjà enregistrée reste proposée.
+struct MenuModele: View {
+    let titre: String
+    let liste: [ChoixModele]
+    @Binding var selection: String
+
+    var body: some View {
+        Picker(titre, selection: $selection) {
+            ForEach(Modeles.options(liste, courant: selection)) { choix in
+                VStack(alignment: .leading) {
+                    Text(choix.nom)
+                    if !choix.detail.isEmpty { Text(choix.detail) }
+                }
+                .tag(choix.id)
+            }
+        }
+        .pickerStyle(.menu)
     }
 }
