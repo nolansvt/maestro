@@ -50,9 +50,11 @@ gh label create agy --repo "$repo" --color 4285F4 --description "Confié à Anti
 gh label create "agent:en-cours" --repo "$repo" --color FBCA04 --description "Un agent travaille" --force
 gh label create "agent:echec" --repo "$repo" --color B60205 --description "L'agent a échoué" --force
 
-# Autorise GITHUB_TOKEN à ouvrir des pull requests (réglage désactivé par défaut).
-if ! gh api -X PUT "repos/$repo/actions/permissions/workflow" \
-  -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true >/dev/null 2>&1; then
+# Autorise GITHUB_TOKEN à ouvrir des pull requests (réglage désactivé par défaut),
+# sans toucher aux permissions par défaut des workflows existants du projet.
+current=$(gh api "repos/$repo/actions/permissions/workflow" --jq .default_workflow_permissions 2>/dev/null || true)
+if [ -z "$current" ] || ! gh api -X PUT "repos/$repo/actions/permissions/workflow" \
+  -f default_workflow_permissions="$current" -F can_approve_pull_request_reviews=true >/dev/null 2>&1; then
   echo "::warning::Impossible d'autoriser les pull requests par GitHub Actions sur $repo (droit Administration du jeton). À cocher à la main : Settings → Actions → General."
 fi
 

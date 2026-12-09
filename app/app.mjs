@@ -445,7 +445,7 @@ function reglagesApp(panneau) {
 
   add(panneau, 
     h('p', { class: 'aide' }, 'Ces réglages restent sur ce téléphone.'),
-    champ('Jeton GitHub', jeton, 'Jeton fine-grained : voir le guide du dépôt.'),
+    champ('Jeton GitHub', jeton, 'Le jeton du téléphone décrit dans le guide du dépôt.'),
     champ('Clé Gemini', cle, 'Gratuite sur aistudio.google.com. Sert à l\'assistant de rédaction.'),
     h('fieldset', {}, h('legend', {}, 'Assistant'),
       champ('Façon d\'aider', mode),
