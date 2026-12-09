@@ -58,6 +58,7 @@ struct ProjetsView: View {
                             .frame(minHeight: 44)
                         }
                     }
+                    .listRowBackground(Theme.surface)
                 } header: {
                     Text("Activés")
                 } footer: {
@@ -67,6 +68,7 @@ struct ProjetsView: View {
             if !autres.isEmpty {
                 Section {
                     ForEach(autres) { repo in ligneAActiver(repo) }
+                        .listRowBackground(Theme.surface)
                 } header: {
                     Text("À activer")
                 } footer: {
@@ -74,6 +76,7 @@ struct ProjetsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
         .refreshable { await charger() }
     }
 
@@ -86,10 +89,19 @@ struct ProjetsView: View {
                 case .enCours:
                     ProgressView().accessibilityLabel("Activation en cours")
                 case .lancee:
-                    Label("Lancée", systemImage: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.succes)
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark").accessibilityHidden(true)
+                        Text("Activation lancée")
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.succes)
                 default:
-                    Button("Activer") { Task { await activer(repo.fullName) } }
-                        .buttonStyle(.bordered)
+                    Button("Activer") {
+                        activations[repo.fullName] = .enCours
+                        Task { await activer(repo.fullName) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
             }
             .frame(minHeight: 44)

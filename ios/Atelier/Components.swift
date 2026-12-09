@@ -38,6 +38,7 @@ struct ErreurView<Actions: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.echec.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.Rayon.champ))
         .accessibilityElement(children: .contain)
+        .onAppear { AccessibilityNotification.Announcement(erreur.localizedDescription).post() }
     }
 }
 
@@ -55,13 +56,18 @@ struct BadgeEtat: View {
         case .enCours: ("En cours", "gearshape.2", Theme.enCours)
         case .prPrete: ("PR prête", "checkmark.circle", Theme.succes)
         case .echec: ("Échec", "xmark.octagon", Theme.echec)
+        case .fermee: ("Fermée", "archivebox", Theme.texteDiscret)
         }
     }
 
     var body: some View {
         let (texte, icone, couleur) = details
-        Label(texte, systemImage: icone)
+        HStack(spacing: 5) {
+            Image(systemName: icone).accessibilityHidden(true)
+            Text(texte)
+        }
             .font(.footnote.weight(.semibold))
+            .lineLimit(1)
             .foregroundStyle(couleur)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .overlay(Capsule().strokeBorder(couleur.opacity(0.6)))
@@ -77,6 +83,7 @@ struct BadgeMoteur: View {
             .font(.footnote.weight(.semibold))
             .foregroundStyle(couleur)
             .padding(.horizontal, 10).padding(.vertical, 5)
+            .lineLimit(1)
             .overlay(Capsule().strokeBorder(couleur.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
             .accessibilityLabel("Moteur : \(moteur.name)")
     }

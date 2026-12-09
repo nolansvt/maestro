@@ -3,17 +3,18 @@ import SwiftUI
 
 struct ReglagesView: View {
     @Environment(AppModel.self) private var model
+    @State private var jeton = ""
+    @State private var cle = ""
 
     var body: some View {
         @Bindable var model = model
         NavigationStack {
             Form {
                 Section {
-                    SecureField("Jeton GitHub", text: Binding(get: { model.githubToken }, set: { model.setGithubToken($0) }))
-                        .textContentType(.password)
+                    SecureField("Jeton GitHub", text: $jeton)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Clé Gemini", text: Binding(get: { model.geminiKey }, set: { model.setGeminiKey($0) }))
+                    SecureField("Clé Gemini", text: $cle)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
@@ -71,6 +72,22 @@ struct ReglagesView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.fond)
         }
+        .onAppear {
+            jeton = model.githubToken
+            cle = model.geminiKey
+        }
+        // Enregistré dans le trousseau après une courte pause de frappe, et en quittant l'écran.
+        .task(id: jeton + "\u{0}" + cle) {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { enregistrerComptes() }
+        }
+        .onDisappear { enregistrerComptes() }
+    }
+
+    private func enregistrerComptes() {
+        guard !model.demo else { return }
+        model.setGithubToken(jeton)
+        model.setGeminiKey(cle)
     }
 }
 
@@ -90,6 +107,8 @@ struct MoteursView: View {
         let atelier: String
         let defauts: JSONFile
         let surcharge: JSONFile?
+        /// .atelier.json présent mais illisible : le workflow l'ignore aussi.
+        var illisible = false
         var effectif: JSONValue { mergeConfig(defauts.data, surcharge?.data) }
     }
 
@@ -113,6 +132,14 @@ struct MoteursView: View {
             Form {
                 Section {
                     Text(explication(d)).font(.footnote).foregroundStyle(Theme.texteDiscret)
+                    if enregistre > 0 {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                            Text("Réglages enregistrés")
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.succes)
+                    }
                 }
                 Section("Moteur") {
                     Picker("Moteur utilisé", selection: binding.moteur) {
@@ -159,15 +186,17 @@ struct MoteursView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.fond)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     if occupe { ProgressView() } else {
-                        Button("Enregistrer") { Task { await enregistrer(d) } }.disabled(!modifie)
+                        Button("Enregistrer") { occupe = true; Task { await enregistrer(d) } }.disabled(!modifie && !d.illisible)
                     }
                 }
             }
             .confirmationDialog("Supprimer les réglages propres à ce projet ?", isPresented: $confirmerRetour, titleVisibility: .visible) {
-                Button("Supprimer .atelier.json", role: .destructive) { Task { await revenirAuxDefauts(d) } }
+                Button("Supprimer .atelier.json", role: .destructive) { occupe = true; Task { await revenirAuxDefauts(d) } }
             } message: {
                 Text("\(projet ?? "") suivra de nouveau les réglages par défaut. Le fichier reste dans l'historique Git.")
             }
@@ -187,6 +216,7 @@ struct MoteursView: View {
     }
 
     private func explication(_ d: Donnees) -> String {
+        if d.illisible { return ".atelier.json est illisible : le projet suit les réglages par défaut. Enregistre ici pour le remplacer, ou supprime-le." }
         guard let projet else { return "Valables pour tous les projets, sauf ceux qui ont leurs propres réglages. Enregistrés dans \(d.atelier)." }
         return d.surcharge == nil
             ? "\(projet) suit les réglages par défaut. Une modification ici ne vaudra que pour ce projet."
@@ -201,8 +231,16 @@ struct MoteursView: View {
                 throw GitHubError(message: "atelier.config.json introuvable dans \(atelier). Vérifie le dépôt de l'atelier dans Réglages › Avancé.", status: 404)
             }
             var surcharge: JSONFile?
-            if let projet { surcharge = try await github.readJSON(projet, path: ".atelier.json") }
-            let d = Donnees(atelier: atelier, defauts: defauts, surcharge: surcharge)
+            var illisible = false
+            if let projet {
+                do {
+                    surcharge = try await github.readJSON(projet, path: ".atelier.json")
+                } catch let e as GitHubError where e.sha != nil {
+                    surcharge = JSONFile(data: [:], sha: e.sha!)
+                    illisible = true
+                }
+            }
+            let d = Donnees(atelier: atelier, defauts: defauts, surcharge: surcharge, illisible: illisible)
             form = MoteursForm(d.effectif)
             chargement = .pret(d)
         } catch {
@@ -228,6 +266,7 @@ struct MoteursView: View {
                 try await model.github.writeJSON(d.atelier, path: "atelier.config.json", data: effectif, sha: d.defauts.sha)
             }
             enregistre += 1
+            AccessibilityNotification.Announcement("Réglages enregistrés").post()
             await charger()
         } catch {
             erreur = error

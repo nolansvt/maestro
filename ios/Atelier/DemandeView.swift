@@ -7,6 +7,7 @@ struct DemandeView: View {
     @State private var erreur: Error?
     @State private var reponse = ""
     @State private var envois = 0
+    @State private var confirmerRecommencer = false
     @FocusState private var focus: Bool
 
     var body: some View {
@@ -20,7 +21,7 @@ struct DemandeView: View {
                             switch model.brouillon.etape {
                             case .ecrire: ecrire
                             case .questions: questions
-                            case .ticket: TicketView(occupe: $occupe, erreur: $erreur, envoyer: envoyer)
+                            case .ticket: TicketView(occupe: $occupe, erreur: $erreur, envoyer: { lancer { await envoyer() } })
                             }
                         }
                         .padding(Theme.Espace.m)
@@ -33,10 +34,16 @@ struct DemandeView: View {
             .toolbar {
                 if model.brouillon.etape != .ecrire {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Recommencer", role: .destructive) { recommencer() }
+                        Button("Recommencer", role: .destructive) { confirmerRecommencer = true }
+                            .disabled(occupe)
                     }
                 }
             }
+        }
+        .confirmationDialog("Effacer cette demande ?", isPresented: $confirmerRecommencer, titleVisibility: .visible) {
+            Button("Effacer la demande", role: .destructive) { recommencer() }
+        } message: {
+            Text("Le texte, les réponses et l'issue proposée seront perdus.")
         }
         .sensoryFeedback(.success, trigger: envois)
         .sensoryFeedback(.error, trigger: erreur != nil) { _, nouveau in nouveau }
@@ -68,13 +75,13 @@ struct DemandeView: View {
 
             if let erreur {
                 ErreurView(erreur: erreur) {
-                    Button("Réessayer") { Task { await lancerAssistant() } }
+                    Button("Réessayer") { lancer { await lancerAssistant() } }
                     Button("Rédiger sans assistant") { sansAssistant() }
                 }
             }
 
             if model.hasGeminiKey {
-                Button { Task { await lancerAssistant() } } label: {
+                Button { lancer { await lancerAssistant() } } label: {
                     if occupe { ProgressView().tint(Theme.surAction) } else { Text("Rédiger avec l'assistant") }
                 }
                 .buttonStyle(BoutonPrincipal())
@@ -105,7 +112,10 @@ struct DemandeView: View {
                     .accessibilityLabel("\(message.role == .user ? "Toi" : "Assistant") : \(message.text)")
             }
             if let erreur {
-                ErreurView(erreur: erreur) { Button("Rédiger sans assistant") { sansAssistant() } }
+                ErreurView(erreur: erreur) {
+                    Button("Réessayer") { lancer { await lancerAssistant() } }
+                    Button("Rédiger l'issue maintenant") { lancer { await lancerAssistant(forcer: true) } }
+                }
             }
             TextField("Ta réponse", text: $reponse, axis: .vertical)
                 .lineLimit(2...5)
@@ -117,19 +127,26 @@ struct DemandeView: View {
                 guard !texte.isEmpty else { return }
                 model.brouillon.conversation.append(.init(role: .user, text: texte))
                 reponse = ""
-                Task { await lancerAssistant() }
+                lancer { await lancerAssistant() }
             } label: {
                 if occupe { ProgressView().tint(Theme.surAction) } else { Text("Répondre") }
             }
             .buttonStyle(BoutonPrincipal())
             .disabled(occupe || reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("Rédiger l'issue maintenant") { Task { await lancerAssistant(forcer: true) } }
+            Button("Rédiger l'issue maintenant") { lancer { await lancerAssistant(forcer: true) } }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .disabled(occupe)
         }
     }
 
     // MARK: Actions
+
+    /// Marque l'écran occupé avant de lancer, pour qu'un double appui n'envoie rien deux fois.
+    private func lancer(_ action: @escaping @MainActor () async -> Void) {
+        guard !occupe else { return }
+        occupe = true
+        Task { await action() }
+    }
 
     private func sansAssistant() {
         model.brouillon.issue = draftWithoutAssistant(model.brouillon.texte)
@@ -142,13 +159,17 @@ struct DemandeView: View {
         occupe = true
         erreur = nil
         defer { occupe = false }
+        let brouillon = model.brouillon.id
         do {
             if model.modeAssistant == .questions || model.brouillon.etape == .questions {
-                if model.brouillon.conversation.isEmpty {
+                if model.brouillon.etape == .ecrire {
+                    // Toujours le texte actuel, même s'il a été modifié après un échec.
                     model.brouillon.conversation = [.init(role: .user, text: model.brouillon.texte.trimmingCharacters(in: .whitespacesAndNewlines))]
                 }
                 let posees = model.brouillon.conversation.filter { $0.role == .assistant }.count
-                switch try await model.assistant.nextStep(model.brouillon.conversation, maxQuestions: forcer ? posees : model.maxQuestions) {
+                let etape = try await model.assistant.nextStep(model.brouillon.conversation, maxQuestions: forcer ? posees : model.maxQuestions)
+                guard model.brouillon.id == brouillon else { return }
+                switch etape {
                 case .question(let q):
                     model.brouillon.conversation.append(.init(role: .assistant, text: q))
                     model.brouillon.etape = .questions
@@ -157,11 +178,13 @@ struct DemandeView: View {
                     model.brouillon.etape = .ticket
                 }
             } else {
-                model.brouillon.issue = try await model.assistant.reformulate(model.brouillon.texte)
+                let issue = try await model.assistant.reformulate(model.brouillon.texte)
+                guard model.brouillon.id == brouillon else { return }
+                model.brouillon.issue = issue
                 model.brouillon.etape = .ticket
             }
         } catch {
-            self.erreur = error
+            if model.brouillon.id == brouillon { self.erreur = error }
         }
     }
 
@@ -197,9 +220,10 @@ struct TicketView: View {
     @Environment(AppModel.self) private var model
     @Binding var occupe: Bool
     @Binding var erreur: Error?
-    let envoyer: () async -> Void
+    let envoyer: () -> Void
 
-    private let hauteurEnTete: CGFloat = 48
+    /// Suit la taille du texte : l'en-tête ne se coupe pas en grands caractères.
+    @ScaledMetric(relativeTo: .footnote) private var hauteurEnTete: CGFloat = 48
 
     var body: some View {
         @Bindable var model = model
@@ -248,7 +272,7 @@ struct TicketView: View {
 
             if let erreur { ErreurView(erreur: erreur) }
 
-            Button { Task { await envoyer() } } label: {
+            Button { envoyer() } label: {
                 if occupe { ProgressView().tint(Theme.surAction) } else { Text("Envoyer la demande") }
             }
             .buttonStyle(BoutonPrincipal())

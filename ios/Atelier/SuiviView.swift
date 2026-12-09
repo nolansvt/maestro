@@ -5,6 +5,8 @@ struct SuiviView: View {
     @Environment(AppModel.self) private var model
     @State private var chargement = Chargement<[AgentRequest]>.enCours
     @State private var suite: AgentRequest?
+    /// Change à chaque relance voulue (Réessayer, actualisation, suite envoyée) : relance le suivi.
+    @State private var tour = 0
 
     var body: some View {
         NavigationStack {
@@ -28,8 +30,8 @@ struct SuiviView: View {
             }
             .animation(.easeOut(duration: 0.25), value: model.annonce)
         }
-        .sheet(item: $suite) { demande in SuiteView(demande: demande) }
-        .task(id: model.projet) { await suivre() }
+        .sheet(item: $suite, onDismiss: { tour += 1 }) { demande in SuiteView(demande: demande) }
+        .task(id: Cle(projet: model.projet, tour: tour)) { await suivre() }
     }
 
     @ViewBuilder private var contenu: some View {
@@ -37,7 +39,7 @@ struct SuiviView: View {
         case .enCours:
             ProgressView("Chargement des demandes…").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .erreur(let e):
-            ScrollView { ErreurView(erreur: e) { Button("Réessayer") { Task { await charger() } } }.padding() }
+            ScrollView { ErreurView(erreur: e) { Button("Réessayer") { tour += 1 } }.padding() }
         case .pret(let demandes) where demandes.isEmpty:
             ContentUnavailableView {
                 Label("Aucune demande", systemImage: "tray")
@@ -47,8 +49,12 @@ struct SuiviView: View {
                 Button("Écrire une demande") { model.onglet = .demande }.buttonStyle(.borderedProminent)
             }
         case .pret(let demandes):
-            List(demandes) { ligne($0) }
-                .refreshable { await charger() }
+            List(demandes) { ligne($0).listRowBackground(Theme.surface) }
+                .scrollContentBackground(.hidden)
+                .refreshable {
+                    await charger()
+                    tour += 1
+                }
         }
     }
 
@@ -62,39 +68,56 @@ struct SuiviView: View {
             HStack(spacing: Theme.Espace.s) {
                 BadgeEtat(etat: d.state)
                 if let moteur = d.engine { BadgeMoteur(moteur: moteur) }
-            }
-            HStack(spacing: Theme.Espace.s) {
-                if let pr = d.prURL {
-                    Link(destination: pr) { Label("Ouvrir la PR", systemImage: "arrow.triangle.pull") }
-                        .buttonStyle(.borderedProminent)
-                }
-                if d.state != .enCours {
-                    Button("Continuer") { suite = d }.buttonStyle(.bordered)
-                }
-                Spacer()
+                Spacer(minLength: 0)
                 if let projet = model.projet, let url = URL(string: "https://github.com/\(projet)/issues/\(d.number)") {
                     Link(destination: url) { Image(systemName: "safari") }
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel("Voir l'issue sur GitHub")
                 }
             }
-            .controlSize(.regular)
+            if d.prURL != nil || d.state != .enCours {
+            HStack(spacing: Theme.Espace.s) {
+                if let pr = d.prURL {
+                    Link(destination: pr) { Text("Ouvrir la PR").lineLimit(1) }
+                        .buttonStyle(.borderedProminent)
+                        .fixedSize()
+                }
+                if d.state != .enCours {
+                    Button("Continuer") { suite = d }.buttonStyle(.bordered).fixedSize()
+                }
+            }
+            .controlSize(.large)
+            }
         }
         .padding(.vertical, 6)
     }
 
+    private struct Cle: Equatable { let projet: String?; let tour: Int }
+
+    /// Charge les demandes ; une réponse arrivée après un changement de projet ou une annulation est ignorée.
     private func charger() async {
         guard let projet = model.projet else { return }
-        do { chargement = .pret(try await model.github.listRequests(projet)) } catch { chargement = .erreur(error) }
+        do {
+            let demandes = try await model.github.listRequests(projet)
+            if !Task.isCancelled, model.projet == projet { chargement = .pret(demandes) }
+        } catch is CancellationError {
+        } catch {
+            if !Task.isCancelled, model.projet == projet { chargement = .erreur(error) }
+        }
     }
 
-    /// Charge, puis actualise toutes les 20 s tant qu'une demande avance.
+    /// Charge, puis actualise tant qu'une demande avance : toutes les 20 s, plus espacé après une erreur.
     private func suivre() async {
-        chargement = .enCours
+        if case .pret = chargement {} else { chargement = .enCours }
         await charger()
+        var attente = 20.0
         while !Task.isCancelled {
-            guard case .pret(let demandes) = chargement, demandes.contains(where: { $0.state == .enCours || $0.state == .enAttente }) else { return }
-            try? await Task.sleep(for: .seconds(20))
+            switch chargement {
+            case .pret(let demandes) where !demandes.contains(where: \.state.avance): return
+            case .erreur: attente = min(attente * 2, 300)
+            default: attente = 20
+            }
+            try? await Task.sleep(for: .seconds(attente))
             if !Task.isCancelled, suite == nil { await charger() }
         }
     }
@@ -128,7 +151,7 @@ struct SuiteView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if occupe { ProgressView() } else {
-                        Button("Envoyer") { Task { await envoyer() } }
+                        Button("Envoyer") { occupe = true; Task { await envoyer() } }
                             .disabled(texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -141,6 +164,7 @@ struct SuiteView: View {
     private func envoyer() async {
         guard let projet = model.projet else { return }
         occupe = true
+        erreur = nil
         defer { occupe = false }
         do {
             try await model.github.comment(projet, number: demande.number, body: "/agent \(texte.trimmingCharacters(in: .whitespacesAndNewlines))")

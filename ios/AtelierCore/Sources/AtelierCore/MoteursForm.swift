@@ -18,7 +18,8 @@ public struct MoteursForm: Equatable, Sendable {
 
     public init(_ c: JSONValue) {
         let words = { (key: String) in (c[path: "tri", key]?.stringArray ?? []).joined(separator: ", ") }
-        moteur = c[path: "moteurParDefaut"]?.stringValue ?? "auto"
+        let m = c[path: "moteurParDefaut"]?.stringValue ?? "auto"
+        moteur = ["auto", "agy", "claude"].contains(m) ? m : "auto"
         seuil = c[path: "tri", "seuil"]?.intValue ?? 3
         designVersAntigravity = c[path: "tri", "designVersAntigravity"]?.boolValue ?? true
         motsGros = words("motsGros")

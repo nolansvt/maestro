@@ -3,13 +3,16 @@ import Foundation
 public struct GitHubError: LocalizedError, Equatable, Sendable {
     public let message: String
     public let status: Int
+    /// Pour un fichier illisible : son sha, qui permet encore de le remplacer ou de le supprimer.
+    public var sha: String?
     public var errorDescription: String? { message }
     /// Le jeton est en cause : l'écran d'erreur propose d'ouvrir les Réglages.
     public var isTokenProblem: Bool { status == 401 }
 
-    public init(message: String, status: Int) {
+    public init(message: String, status: Int, sha: String? = nil) {
         self.message = message
         self.status = status
+        self.sha = sha
     }
 
     static func from(status: Int) -> GitHubError {
@@ -17,7 +20,7 @@ public struct GitHubError: LocalizedError, Equatable, Sendable {
             401: "Jeton GitHub refusé : vérifie-le dans Réglages.",
             403: "Accès refusé par GitHub : droits du jeton insuffisants ou limite atteinte.",
             404: "Introuvable sur GitHub (dépôt, fichier ou droits du jeton).",
-            409: "Le fichier a changé entre-temps sur GitHub. Recharge, puis réessaie.",
+            409: "Le fichier a changé entre-temps sur GitHub. Reviens en arrière et rouvre cet écran pour repartir de sa nouvelle version.",
             422: "GitHub a refusé la demande (données invalides).",
         ]
         return GitHubError(message: messages[status] ?? "Erreur GitHub (\(status)).", status: status)
@@ -33,7 +36,9 @@ public enum Engine: String, Sendable, CaseIterable, Identifiable {
 }
 
 public enum RequestState: String, Sendable {
-    case enAttente = "en-attente", enCours = "en-cours", prPrete = "pr-prete", echec
+    case enAttente = "en-attente", enCours = "en-cours", prPrete = "pr-prete", echec, fermee
+    /// L'état peut encore changer sans intervention.
+    public var avance: Bool { self == .enAttente || self == .enCours }
 }
 
 public struct Repo: Equatable, Sendable, Identifiable {
@@ -63,6 +68,7 @@ public struct CreatedIssue: Equatable, Sendable {
 public struct JSONFile: Equatable, Sendable {
     public let data: JSONValue
     public let sha: String
+    public init(data: JSONValue, sha: String) { self.data = data; self.sha = sha }
 }
 
 /// Client minimal de l'API REST GitHub.
@@ -76,7 +82,8 @@ public actor GitHubClient {
     public init(token: String, transport: HTTPTransport = URLSession.shared, atelierRepo: String = "maestro") {
         self.token = token
         self.transport = transport
-        self.atelierRepo = atelierRepo
+        let valide = atelierRepo.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil && atelierRepo != "." && atelierRepo != ".."
+        self.atelierRepo = valide ? atelierRepo : "maestro"
     }
 
     // MARK: Requêtes
@@ -92,7 +99,10 @@ public actor GitHubClient {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let data: Data, response: HTTPURLResponse
-        do { (data, response) = try await transport.send(req) } catch { throw GitHubError.network }
+        do { (data, response) = try await transport.send(req) } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw GitHubError.network
+        }
         if response.statusCode == 404 && allow404 { return nil }
         guard (200..<300).contains(response.statusCode) else { throw GitHubError.from(status: response.statusCode) }
         return data
@@ -118,17 +128,22 @@ public actor GitHubClient {
     public func listRepos() async throws -> [Repo] {
         struct R: Decodable { let full_name: String }
         let repos = try decode([R].self, try await request("/user/repos?per_page=100&affiliation=owner&sort=updated"))
-        return try await withThrowingTaskGroup(of: (Int, Repo).self) { group in
-            for (i, r) in repos.enumerated() {
-                group.addTask {
-                    let marker = try await self.request("/repos/\(r.full_name)/contents/.github/workflows/agents.yml", allow404: true)
-                    return (i, Repo(fullName: r.full_name, active: marker != nil))
+        // Huit vérifications à la fois ; une vérification en échec compte comme « pas activé ».
+        var actifs = [Bool](repeating: false, count: repos.count)
+        for debut in stride(from: 0, to: repos.count, by: 8) {
+            try Task.checkCancellation()
+            await withTaskGroup(of: (Int, Bool).self) { group in
+                for i in debut..<min(debut + 8, repos.count) {
+                    group.addTask {
+                        let marker = try? await self.request("/repos/\(repos[i].full_name)/contents/.github/workflows/agents.yml", allow404: true)
+                        return (i, marker != nil)
+                    }
                 }
+                for await (i, actif) in group { actifs[i] = actif }
             }
-            var out = [(Int, Repo)]()
-            for try await item in group { out.append(item) }
-            return out.sorted { $0.0 < $1.0 }.map(\.1)
         }
+        try Task.checkCancellation()
+        return repos.enumerated().map { Repo(fullName: $1.full_name, active: actifs[$0]) }
     }
 
     /// Déclenche activer-projet.yml sur le dépôt de l'atelier du même propriétaire.
@@ -152,7 +167,7 @@ public actor GitHubClient {
     /// Demandes du propriétaire seulement ; PR ouvertes depuis ce dépôt seulement (pas depuis un fork).
     public func listRequests(_ fullName: String) async throws -> [AgentRequest] {
         struct Label: Decodable { let name: String }
-        struct I: Decodable { let number: Int; let title: String; let labels: [Label]; let pull_request: JSONValue? }
+        struct I: Decodable { let number: Int; let title: String; let state: String?; let labels: [Label]; let pull_request: JSONValue? }
         struct HeadRepo: Decodable { let full_name: String }
         struct Head: Decodable { let repo: HeadRepo? }
         struct P: Decodable { let html_url: String; let body: String?; let state: String; let merged_at: String?; let head: Head? }
@@ -172,7 +187,8 @@ public actor GitHubClient {
             }
             let state: RequestState = labels.contains("agent:en-cours") ? .enCours
                 : labels.contains("agent:echec") ? .echec
-                : pr != nil ? .prPrete : .enAttente
+                : pr != nil ? .prPrete
+                : issue.state == "closed" ? .fermee : .enAttente
             let engine: Engine? = labels.contains("claude") ? .claude : labels.contains("agy") ? .agy : nil
             return AgentRequest(number: issue.number, title: issue.title, engine: engine, state: state, prURL: pr.flatMap { URL(string: $0.html_url) })
         }
@@ -182,12 +198,11 @@ public actor GitHubClient {
         struct C: Decodable { let content: String; let sha: String }
         guard let data = try await request("/repos/\(fullName)/contents/\(path)", allow404: true) else { return nil }
         let file = try decode(C.self, data)
-        guard let raw = Data(base64Encoded: file.content.filter { !$0.isWhitespace }) else {
-            throw GitHubError(message: "\(path) est illisible.", status: 0)
+        guard let raw = Data(base64Encoded: file.content.filter { !$0.isWhitespace }),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: raw) else {
+            throw GitHubError(message: "\(path) n'est pas un JSON valide.", status: 0, sha: file.sha)
         }
-        do { return JSONFile(data: try JSONDecoder().decode(JSONValue.self, from: raw), sha: file.sha) } catch {
-            throw GitHubError(message: "\(path) n'est pas un JSON valide.", status: 0)
-        }
+        return JSONFile(data: value, sha: file.sha)
     }
 
     public func writeJSON(_ fullName: String, path: String, data: JSONValue, sha: String? = nil) async throws {

@@ -80,8 +80,8 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     private func gemini(_ body: [String: Any]) -> [String: Any] {
         let prompt = ((body["contents"] as? [[String: Any]])?.first?["parts"] as? [[String: Any]])?.first?["text"] as? String ?? ""
         let demande = prompt.components(separatedBy: "Demande :\n").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Demande"
-        let premiere = demande.split(separator: "\n").first.map(String.init) ?? demande
-        let titre = premiere.prefix(1).uppercased() + premiere.dropFirst().prefix(66)
+        let premiere = draftWithoutAssistant(demande).title
+        let titre = premiere.prefix(1).uppercased() + premiere.dropFirst()
         let issue: [String: Any] = [
             "type": "issue",
             "title": titre,
