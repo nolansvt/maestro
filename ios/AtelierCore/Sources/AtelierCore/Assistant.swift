@@ -126,6 +126,24 @@ public struct Assistant: Sendable {
         }
         return .issue(try draft(r))
     }
+
+    /// Vérifie que la clé Gemini et le modèle répondent correctement.
+    public func testConnection() async throws {
+        var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model)")!)
+        req.httpMethod = "GET"
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        let response: HTTPURLResponse
+        do { (_, response) = try await transport.send(req) } catch {
+            throw AssistantError(kind: .reseau, message: "Gemini injoignable : vérifie la connexion réseau.")
+        }
+        switch response.statusCode {
+        case 200..<300: return
+        case 429: throw AssistantError(kind: .quota, message: "Quota Gemini temporairement épuisé.")
+        case 404: throw AssistantError(kind: .cle, message: "Modèle « \(model) » introuvable sur Gemini.")
+        case 400, 401, 403: throw AssistantError(kind: .cle, message: "Clé Gemini refusée.")
+        default: throw AssistantError(kind: .reseau, message: "Erreur Gemini (\(response.statusCode)).")
+        }
+    }
 }
 
 /// Issue tirée du texte brut : première ligne en titre, coupée au dernier mot entier.

@@ -12,5 +12,11 @@
   "claude": { "modele": "sonnet", "etapesMax": 15 },
   "antigravity": { "modele": "", "repliSurClaude": true },
   "codex": { "modele": "", "repliSurClaude": true },
+  "amorce": {
+    "active": false,
+    "heurePointe": "14:00",
+    "fuseau": "Europe/Paris",
+    "jours": [1, 2, 3, 4, 5]
+  },
   "resultat": { "branche": "agent/{issue}-{moteur}-{run}" }
 }

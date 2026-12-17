@@ -16,9 +16,11 @@ targets:
   Atelier:
     type: application
     platform: iOS
-    sources: [Atelier]
+    sources: [Atelier, Shared]
     dependencies:
       - package: AtelierCore
+      - target: AtelierWidget
+        embed: true
     info:
       path: Atelier/Info.plist
       properties:
@@ -27,6 +29,9 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: "Atelier utilise le micro pour dicter tes demandes à la voix."
+        NSSpeechRecognitionUsageDescription: "Atelier transcrit ta voix en texte pour rédiger tes demandes."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nolansvt.atelier
@@ -35,6 +40,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Automatic
+  AtelierWidget:
+    type: app-extension
+    platform: iOS
+    sources: [AtelierWidget, Shared]
+    info:
+      path: AtelierWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Atelier Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nolansvt.atelier.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
 schemes:
   Atelier:
     build:

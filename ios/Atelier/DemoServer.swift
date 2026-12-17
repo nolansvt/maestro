@@ -12,9 +12,22 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         ["number": 12, "title": "Corrige la typo du README", "labels": [["name": "agy"], ["name": "agent:echec"]]],
         ["number": 11, "title": "Ajoute une page contact", "labels": [["name": "codex"]]],
     ]
+    private var pulls: [[String: Any]]
+    private var runs: [[String: Any]]
     private var surcharge: [String: Any]? = ["claude": ["etapesMax": 8]]
+    private var agentsMd = """
+    # Instructions pour les agents (AGENTS.md)
 
-    private let defauts: [String: Any] = [
+    ## Conventions
+    - Interface et commentaires en français.
+    - Respecter les jetons CSS dans `styles/tokens.css`.
+    - Aucune dépendance externe inutile.
+
+    ## Journal
+    - 2026-12-15 : Ajout du logo SVG minimaliste dans l'en-tête.
+    """
+
+    private var defauts: [String: Any] = [
         "moteurParDefaut": "auto",
         "tri": ["seuil": 3, "designVersAntigravity": true,
                 "motsGros": ["refonte", "architecture", "nouvelle fonctionnalite", "migration", "authentification", "base de donnees", "securite", "api", "refactor", "plusieurs pages"],
@@ -22,13 +35,88 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
                 "motsDesign": ["design", "couleur", "style", "css", "mise en page", "interface", "ui", "maquette", "animation", "police", "image", "illustration", "logo", "icone", "visuel"]],
         "claude": ["modele": "sonnet", "etapesMax": 15],
         "antigravity": ["modele": "", "repliSurClaude": true],
+        "codex": ["modele": "", "repliSurClaude": true],
+        "amorce": ["active": true, "heurePointe": "14:00", "fuseau": "Europe/Paris", "jours": [1, 2, 3, 4, 5]],
         "resultat": ["branche": "agent/{issue}-{moteur}-{run}"],
     ]
 
+    init() {
+        let fmt = ISO8601DateFormatter()
+        pulls = [
+            [
+                "number": 15,
+                "title": "Crée un logo pour la page d'accueil",
+                "html_url": "https://github.com/nolansvt/site-perso/pull/15",
+                "body": "Closes #13\n\nLogo SVG minimaliste ajouté dans l'en-tête avec variante mode sombre et favicon assorti.",
+                "state": "open",
+                "merged": false,
+                "mergeable_state": "clean",
+                "additions": 42,
+                "deletions": 4,
+                "changed_files": 2,
+                "updated_at": fmt.string(from: Date().addingTimeInterval(-1800)),
+                "user": ["login": "nolansvt"],
+                "head": ["ref": "agent/13-agy-1", "repo": ["full_name": "nolansvt/site-perso"]],
+                "base": ["ref": "main"],
+            ],
+            [
+                "number": 16,
+                "title": "Mise à jour des polices et dépendances CSS",
+                "html_url": "https://github.com/nolansvt/site-perso/pull/16",
+                "body": "Ajustements faits en local depuis le terminal : chargement précoce de la police Inter et nettoyage des variables inutilisées.",
+                "state": "open",
+                "merged": false,
+                "mergeable_state": "clean",
+                "additions": 18,
+                "deletions": 11,
+                "changed_files": 2,
+                "updated_at": fmt.string(from: Date().addingTimeInterval(-5400)),
+                "user": ["login": "nolansvt"],
+                "head": ["ref": "chore/fonts", "repo": ["full_name": "nolansvt/site-perso"]],
+                "base": ["ref": "main"],
+            ],
+        ]
+        runs = [
+            [
+                "id": 901,
+                "name": "Atelier · Claude (#14)",
+                "status": "in_progress",
+                "head_branch": "agent/14-claude-1",
+                "created_at": fmt.string(from: Date().addingTimeInterval(-140)),
+                "html_url": "https://github.com/nolansvt/site-perso/actions/runs/901",
+            ],
+            [
+                "id": 900,
+                "name": "Atelier · Antigravity (#13)",
+                "status": "completed",
+                "conclusion": "success",
+                "head_branch": "agent/13-agy-1",
+                "created_at": fmt.string(from: Date().addingTimeInterval(-1900)),
+                "html_url": "https://github.com/nolansvt/site-perso/actions/runs/900",
+            ],
+            [
+                "id": 899,
+                "name": "Atelier · Antigravity (#12)",
+                "status": "completed",
+                "conclusion": "failure",
+                "head_branch": "agent/12-agy-1",
+                "created_at": fmt.string(from: Date().addingTimeInterval(-7200)),
+                "html_url": "https://github.com/nolansvt/site-perso/actions/runs/899",
+            ],
+        ]
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try await Task.sleep(for: .milliseconds(450))
+        try await Task.sleep(for: .milliseconds(350))
         let (status, body) = lock.withLock { route(request) }
-        let data = body.map { try! JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        let data: Data
+        if let text = body as? String {
+            data = Data(text.utf8)
+        } else if let obj = body {
+            data = try! JSONSerialization.data(withJSONObject: obj)
+        } else {
+            data = Data()
+        }
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 
@@ -42,7 +130,140 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
 
-        if url.host?.contains("generativelanguage") == true { return (200, gemini(body)) }
+        if url.host?.contains("generativelanguage") == true {
+            if method == "GET" { return (200, ["name": "models/gemini-flash-latest"]) }
+            return (200, gemini(body))
+        }
+
+        // Actions runs, jobs, logs & annulation
+        if method == "GET", path == "/repos/\(repo)/actions/runs" {
+            return (200, ["workflow_runs": runs])
+        }
+        if method == "GET", path.hasPrefix("/repos/\(repo)/actions/runs/"), path.hasSuffix("/jobs") {
+            let trimmed = path.dropFirst("/repos/\(repo)/actions/runs/".count).dropLast("/jobs".count)
+            let id = Int(trimmed) ?? 0
+            let failed = (id == 899)
+            return (200, ["jobs": [[
+                "id": id * 10 + 1,
+                "name": "Exécuter l'agent",
+                "status": failed ? "completed" : "in_progress",
+                "conclusion": failed ? "failure" : nil,
+                "steps": [
+                    ["number": 1, "name": "Checkout du dépôt", "status": "completed", "conclusion": "success"],
+                    ["number": 2, "name": "Routeur Atelier", "status": "completed", "conclusion": "success"],
+                    ["number": 3, "name": failed ? "Exécuter Antigravity" : "Exécuter Claude", "status": failed ? "completed" : "in_progress", "conclusion": failed ? "failure" : nil],
+                ],
+            ]]])
+        }
+        if method == "GET", path.hasPrefix("/repos/\(repo)/actions/jobs/"), path.hasSuffix("/logs") {
+            let logText = """
+            2026-12-16T21:14:02Z [router] Moteur choisi : Antigravity (petite tâche : typo)
+            2026-12-16T21:14:05Z [run-agy] Lancement de agy -p /tmp/prompt.md
+            2026-12-16T21:14:09Z [run-agy] HTTP 429 Too Many Requests: RESOURCE_EXHAUSTED
+            2026-12-16T21:14:09Z [run-agy] Quota gratuit Gemini temporairement atteint.
+            2026-12-16T21:14:10Z ##[error]Process completed with exit code 1.
+            """
+            return (200, logText)
+        }
+        if method == "POST", path.hasPrefix("/repos/\(repo)/actions/runs/"), path.hasSuffix("/cancel") {
+            let trimmed = path.dropFirst("/repos/\(repo)/actions/runs/".count).dropLast("/cancel".count)
+            if let id = Int(trimmed), let idx = runs.firstIndex(where: { ($0["id"] as? Int) == id }) {
+                runs[idx]["status"] = "completed"
+                runs[idx]["conclusion"] = "cancelled"
+            }
+            return (202, nil)
+        }
+
+        // GitHub Actions Secrets sync
+        if method == "GET", path.hasSuffix("/actions/secrets/public-key") {
+            return (200, ["key_id": "demo-key-1", "key": Data(repeating: 42, count: 32).base64EncodedString()])
+        }
+        if method == "PUT", path.contains("/actions/secrets/") {
+            return (204, nil)
+        }
+
+        // AGENTS.md lecture / écriture
+        if method == "GET", path == "/repos/\(repo)/contents/AGENTS.md" {
+            return (200, ["content": Data(agentsMd.utf8).base64EncodedString(), "sha": "agents-sha-1"])
+        }
+        if method == "PUT", path == "/repos/\(repo)/contents/AGENTS.md" {
+            if let b64 = body["content"] as? String, let raw = Data(base64Encoded: b64), let text = String(data: raw, encoding: .utf8) {
+                agentsMd = text
+            }
+            return (200, [:])
+        }
+
+        // Pièces jointes & fichiers pour preview web/SVG
+        if method == "PUT", path.hasPrefix("/repos/\(repo)/contents/.atelier/attachments/") {
+            return (201, ["content": ["download_url": "https://raw.githubusercontent.com/\(repo)/main/\(path.dropFirst("/repos/\(repo)/contents/".count))"]])
+        }
+        if method == "GET", path == "/repos/\(repo)/contents/assets/logo.svg" {
+            let svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+              <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>
+              <rect width="64" height="64" rx="16" fill="url(#g)"/>
+              <path d="M18 44 L32 18 L46 44 M24 35 H40" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+            </svg>
+            """
+            return (200, ["content": Data(svg.utf8).base64EncodedString(), "sha": "svg1"])
+        }
+        if method == "GET", path == "/repos/\(repo)/contents/index.html" {
+            let html = """
+            <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#F4F6FA;color:#111827}
+            header{display:flex;align-items:center;gap:12px;padding:16px 20px;background:#fff;border-bottom:1px solid #E2E6EF}
+            .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;text-decoration:none;color:#111827}
+            .hero{padding:36px 20px;text-align:center}.badge{display:inline-block;background:#EEF2FF;color:#4F46E5;font-size:12px;font-weight:600;padding:5px 12px;border-radius:99px}
+            h1{font-size:26px;margin:14px 0 8px}p{color:#6B7280;font-size:15px;line-height:1.5;max-width:320px;margin:0 auto 20px}
+            .btn{display:inline-block;background:#4F46E5;color:#fff;padding:11px 20px;border-radius:12px;font-weight:600;text-decoration:none;font-size:14px}</style></head>
+            <body><header><a class="brand" href="#"><img src="assets/logo.svg" width="32" height="32" alt="Logo"/><span>Site Perso</span></a></header>
+            <section class="hero"><span class="badge">Nouveau logo ✨</span><h1>Bienvenue sur mon site</h1><p>Aperçu en direct de la page d'accueil modifiée par Antigravity dans la PR #15.</p><a class="btn" href="#">Découvrir mes projets</a></section></body></html>
+            """
+            return (200, ["content": Data(html.utf8).base64EncodedString(), "sha": "html1"])
+        }
+        if method == "GET", path == "/repos/\(repo)/contents/styles/tokens.css" {
+            let css = ":root { --accent: #4F46E5; --radius: 16px; }"
+            return (200, ["content": Data(css.utf8).base64EncodedString(), "sha": "css1"])
+        }
+
+        // Détail, fichiers, merge et fermeture de PR
+        if path.hasPrefix("/repos/\(repo)/pulls/") {
+            let suffix = String(path.dropFirst("/repos/\(repo)/pulls/".count))
+            let parts = suffix.split(separator: "/").map(String.init)
+            if let num = parts.first.flatMap(Int.init) {
+                if method == "GET", parts.count == 1 {
+                    if let pr = pulls.first(where: { ($0["number"] as? Int) == num }) { return (200, pr) }
+                    return (404, ["message": "Not Found"])
+                }
+                if method == "GET", parts.count == 2, parts[1] == "files" {
+                    return (200, demoFiles(for: num))
+                }
+                if method == "PUT", parts.count == 2, parts[1] == "merge" {
+                    if let idx = pulls.firstIndex(where: { ($0["number"] as? Int) == num }) {
+                        pulls[idx]["state"] = "closed"
+                        pulls[idx]["merged"] = true
+                        pulls[idx]["merged_at"] = ISO8601DateFormatter().string(from: Date())
+                        return (200, ["merged": true])
+                    }
+                    return (404, ["message": "Not Found"])
+                }
+                if method == "PATCH", parts.count == 1 {
+                    if let idx = pulls.firstIndex(where: { ($0["number"] as? Int) == num }) {
+                        if let st = body["state"] as? String { pulls[idx]["state"] = st }
+                        return (200, pulls[idx])
+                    }
+                    return (404, ["message": "Not Found"])
+                }
+            }
+        }
+
+        // Commentaires d'issue
+        if method == "GET", path.hasPrefix("/repos/\(repo)/issues/"), path.hasSuffix("/comments") {
+            let trimmed = path.dropFirst("/repos/\(repo)/issues/".count).dropLast("/comments".count)
+            let num = Int(trimmed) ?? 0
+            return (200, demoComments(for: num))
+        }
+
         switch (method, path) {
         case ("GET", "/user"): return (200, ["login": "nolansvt"])
         case ("GET", "/user/repos"):
@@ -52,6 +273,11 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             return (200, ["sha": "x"])
         case ("GET", "/repos/nolansvt/maestro/contents/atelier.config.json"):
             return (200, ["content": encode(defauts), "sha": "d1"])
+        case ("PUT", "/repos/nolansvt/maestro/contents/atelier.config.json"):
+            if let updated = (body["content"] as? String).flatMap({ Data(base64Encoded: $0) }).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
+                defauts = updated
+            }
+            return (200, [:])
         case ("GET", "/repos/\(repo)/contents/.atelier.json"):
             return surcharge.map { (200, ["content": encode($0), "sha": "p1"]) } ?? (404, ["message": "Not Found"])
         case ("PUT", "/repos/\(repo)/contents/.atelier.json"):
@@ -70,11 +296,104 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             return (201, ["number": n, "html_url": "https://github.com/\(repo)/issues/\(n)"])
         case ("POST", let p) where p.hasSuffix("/comments"): return (201, [:])
         case ("GET", "/repos/\(repo)/issues"): return (200, issues)
-        case ("GET", "/repos/\(repo)/pulls"):
-            return (200, [["html_url": "https://github.com/\(repo)/pull/15", "body": "Closes #13", "state": "open", "head": ["repo": ["full_name": repo]]]])
-        case ("GET", let p) where p.hasSuffix("/issues") || p.hasSuffix("/pulls"): return (200, [])
+        case ("GET", "/repos/\(repo)/pulls"): return (200, pulls)
+        case ("GET", "/repos/\(repo)/commits"):
+            let fmt = ISO8601DateFormatter()
+            return (200, [
+                [
+                    "sha": "e8a1b4c9d2f013579bdf",
+                    "html_url": "https://github.com/\(repo)/commit/e8a1b4c",
+                    "commit": ["message": "feat: ajoute les animations du hero", "author": ["name": "Nolan", "date": fmt.string(from: Date().addingTimeInterval(-2400))]],
+                    "author": ["login": "nolansvt"],
+                ],
+                [
+                    "sha": "7c3f90a2b1d4e5678901",
+                    "html_url": "https://github.com/\(repo)/commit/7c3f90a",
+                    "commit": ["message": "fix: corrige l'espacement mobile du footer", "author": ["name": "Nolan", "date": fmt.string(from: Date().addingTimeInterval(-9000))]],
+                    "author": ["login": "nolansvt"],
+                ],
+                [
+                    "sha": "4b2d81e6f3a098765432",
+                    "html_url": "https://github.com/\(repo)/commit/4b2d81e",
+                    "commit": ["message": "agent(agy): #13 crée un logo pour la page d'accueil", "author": ["name": "Atelier Bot", "date": fmt.string(from: Date().addingTimeInterval(-18000))]],
+                    "author": ["login": "github-actions[bot]"],
+                ],
+                [
+                    "sha": "1f0e9d8c7b6a54321098",
+                    "html_url": "https://github.com/\(repo)/commit/1f0e9d8",
+                    "commit": ["message": "refactor: simplifie le routeur de navigation", "author": ["name": "Nolan", "date": fmt.string(from: Date().addingTimeInterval(-86400))]],
+                    "author": ["login": "nolansvt"],
+                ],
+            ])
+        case ("GET", let p) where p.hasSuffix("/issues") || p.hasSuffix("/pulls") || p.hasSuffix("/commits"): return (200, [])
         default: return (404, ["message": "Not Found"])
         }
+    }
+
+    private func demoComments(for issue: Int) -> [[String: Any]] {
+        let fmt = ISO8601DateFormatter()
+        switch issue {
+        case 13:
+            return [[
+                "id": 1001,
+                "user": ["login": "github-actions[bot]"],
+                "created_at": fmt.string(from: Date().addingTimeInterval(-1800)),
+                "body": "Antigravity : design (logo)\n\n- Création du logo vectoriel dans `assets/logo.svg` (compatible mode clair/sombre).\n- Intégration dans l'en-tête de `index.html` avec attribut `alt` accessible.\n- PR ouverte : #15",
+            ]]
+        case 12:
+            return [[
+                "id": 1002,
+                "user": ["login": "github-actions[bot]"],
+                "created_at": fmt.string(from: Date().addingTimeInterval(-7200)),
+                "body": "Échec d'Antigravity : quota Gemini temporairement atteint (HTTP 429). Utilise « Continuer » pour relancer ou basculer sur Claude.",
+            ]]
+        case 14:
+            return [[
+                "id": 1003,
+                "user": ["login": "github-actions[bot]"],
+                "created_at": fmt.string(from: Date().addingTimeInterval(-300)),
+                "body": "Claude : grosse tâche (refonte, authentification). Exécution en cours…",
+            ]]
+        default:
+            return []
+        }
+    }
+
+    private func demoFiles(for pr: Int) -> [[String: Any]] {
+        if pr == 15 {
+            return [
+                [
+                    "filename": "assets/logo.svg",
+                    "status": "added",
+                    "additions": 34,
+                    "deletions": 0,
+                    "patch": "@@ -0,0 +1,6 @@\n+<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\">\n+  <rect width=\"32\" height=\"32\" rx=\"8\" fill=\"#4F46E5\"/>\n+  <path d=\"M9 22L16 9l7 13\" stroke=\"#FFF\" stroke-width=\"2.5\" fill=\"none\"/>\n+</svg>",
+                ],
+                [
+                    "filename": "index.html",
+                    "status": "modified",
+                    "additions": 8,
+                    "deletions": 4,
+                    "patch": "@@ -12,7 +12,11 @@\n   <header class=\"topbar\">\n-    <span class=\"brand\">Site Perso</span>\n+    <a href=\"/\" class=\"brand\">\n+      <img src=\"assets/logo.svg\" alt=\"Logo\" width=\"28\" height=\"28\" />\n+      <span>Site Perso</span>\n+    </a>\n   </header>",
+                ],
+            ]
+        }
+        return [
+            [
+                "filename": "styles/tokens.css",
+                "status": "modified",
+                "additions": 12,
+                "deletions": 7,
+                "patch": "@@ -1,8 +1,13 @@\n :root {\n-  --font-sans: system-ui, sans-serif;\n+  --font-sans: 'Inter', system-ui, sans-serif;\n+  --radius-card: 16px;\n }",
+            ],
+            [
+                "filename": "index.html",
+                "status": "modified",
+                "additions": 6,
+                "deletions": 4,
+                "patch": "@@ -4,4 +4,6 @@\n   <title>Site Perso</title>\n+  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n   <link rel=\"stylesheet\" href=\"styles/tokens.css\">",
+            ],
+        ]
     }
 
     private func gemini(_ body: [String: Any]) -> [String: Any] {

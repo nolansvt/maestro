@@ -1,0 +1,33 @@
+name: Amorce fenêtre 5 h
+
+on:
+  schedule:
+    # Vérifie toutes les 30 minutes ; scripts/amorce-due.mjs gère le fuseau horaire (été/hiver) et les jours.
+    - cron: '0,30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  amorcer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier si l'amorce est due
+        id: check
+        run: node scripts/amorce-due.mjs atelier.config.json
+
+      - name: Amorcer la fenêtre de 5 h Claude
+        if: github.event_name == 'workflow_dispatch' || steps.check.outputs.due == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "CLAUDE_CODE_OAUTH_TOKEN manquant" >&2
+            exit 2
+          fi
+          npm install -g @anthropic-ai/claude-code
+          claude -p "ok" --model haiku --max-turns 1 > /dev/null
+          echo "Fenêtre Claude de 5 h amorcée."

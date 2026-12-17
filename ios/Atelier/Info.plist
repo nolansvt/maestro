@@ -22,6 +22,12 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Atelier utilise le micro pour dicter tes demandes à la voix.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Atelier transcrit ta voix en texte pour rédiger tes demandes.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

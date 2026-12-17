@@ -1,2 +1,6 @@
+.DS_Store
 .superpowers/
+.claude/
 node_modules/
+ios/DerivedData/
+ios/AtelierCore/.build/

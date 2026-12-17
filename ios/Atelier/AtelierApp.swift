@@ -9,6 +9,7 @@ struct AtelierApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.action)
+                .preferredColorScheme(model.apparence.colorScheme)
         }
     }
 }
