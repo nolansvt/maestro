@@ -212,7 +212,12 @@ struct GitHubClientTests {
         let svgB64 = Data("<svg><circle r=\"10\"/></svg>".utf8).base64EncodedString()
         let t = FakeTransport([
             ("contents/assets/logo.svg$", 200, ["content": svgB64]),
-            ("contents/index.html$", 200, ["content": htmlB64]),
+            ("git/trees/agent/13$", 200, ["tree": [
+                ["path": "assets/logo.svg", "type": "blob", "sha": "svg1", "size": 40],
+                ["path": "index.html", "type": "blob", "sha": "html1", "size": 60],
+            ]]),
+            ("git/blobs/svg1$", 200, ["content": svgB64]),
+            ("git/blobs/html1$", 200, ["content": htmlB64]),
         ])
         let pr = PullDetails(
             number: 15, title: "Logo", body: "", state: "open", mergeableState: "clean",
@@ -222,7 +227,7 @@ struct GitHubClientTests {
                 PullFile(filename: "index.html", status: "modified", additions: 5, deletions: 1, patch: nil),
             ]
         )
-        let preview = await GitHubClient(token: "t", transport: t).buildPreview("a/b", pr: pr, comments: [])
+        let preview = try await GitHubClient(token: "t", transport: t).buildPreview("a/b", pr: pr, comments: [])
         #expect(preview.projectType == .web)
         #expect(preview.svgMarkup?.contains("<svg>") == true)
         #expect(preview.inlineHTML?.contains("data:image/svg+xml;base64,") == true)

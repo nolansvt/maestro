@@ -1,11 +1,13 @@
 import AtelierCore
 import Foundation
+import UIKit
 
 /// Mode démo (argument de lancement « -demo ») : fausses réponses GitHub et Gemini, rien ne part sur le réseau.
 final class DemoServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let repo = "nolansvt/site-perso"
     private var prochain = 15
+    private var releve = (id: 70, date: Date().addingTimeInterval(-2700))
     private var issues: [[String: Any]] = [
         ["number": 14, "title": "Refonte de l'authentification avec des sessions", "labels": [["name": "claude"], ["name": "agent:en-cours"]]],
         ["number": 13, "title": "Crée un logo pour la page d'accueil", "labels": [["name": "agy"]]],
@@ -26,6 +28,31 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     ## Journal
     - 2026-12-15 : Ajout du logo SVG minimaliste dans l'en-tête.
     """
+
+    private static let logo = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>
+      <rect width="64" height="64" rx="16" fill="url(#g)"/>
+      <path d="M18 44 L32 18 L46 44 M24 35 H40" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    """
+    private static let pageAvecLogo = """
+    <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#F4F6FA;color:#111827}
+    header{display:flex;align-items:center;gap:12px;padding:16px 20px;background:#fff;border-bottom:1px solid #E2E6EF}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;text-decoration:none;color:#111827}
+    .hero{padding:36px 20px;text-align:center}.badge{display:inline-block;background:#EEF2FF;color:#4F46E5;font-size:12px;font-weight:600;padding:5px 12px;border-radius:99px}
+    h1{font-size:26px;margin:14px 0 8px}p{color:#6B7280;font-size:15px;line-height:1.5;max-width:320px;margin:0 auto 20px}
+    .btn{display:inline-block;background:#4F46E5;color:#fff;padding:11px 20px;border-radius:12px;font-weight:600;text-decoration:none;font-size:14px}</style></head>
+    <body><header><a class="brand" href="#"><img src="assets/logo.svg" width="32" height="32" alt="Logo"/><span>Site Perso</span></a></header>
+    <section class="hero"><span class="badge">Nouveau logo ✨</span><h1>Bienvenue sur mon site</h1><p>Aperçu en direct de la page d'accueil modifiée par Antigravity dans la PR #15.</p><a class="btn" href="#">Découvrir mes projets</a></section></body></html>
+    """
+    /// La page avant la PR #15 : sans logo.
+    private static let pageActuelle = pageAvecLogo
+        .replacingOccurrences(of: "<img src=\"assets/logo.svg\" width=\"32\" height=\"32\" alt=\"Logo\"/>", with: "")
+        .replacingOccurrences(of: "Nouveau logo ✨", with: "En ligne")
+        .replacingOccurrences(of: "Aperçu en direct de la page d'accueil modifiée par Antigravity dans la PR #15.", with: "Développeur, designer et bricoleur d'apps.")
+    private static let jetonsCSS = ":root { --accent: #4F46E5; --radius: 16px; }"
 
     private var defauts: [String: Any] = [
         "moteurParDefaut": "auto",
@@ -135,6 +162,33 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             return (200, gemini(body))
         }
 
+        // Utilisation des IA
+        let actions = "/repos/nolansvt/maestro/actions/"
+        if method == "POST", path == actions + "workflows/utilisation.yml/dispatches" {
+            releve = (releve.id + 1, Date())
+            return (204, nil)
+        }
+        if path == actions + "workflows/utilisation.yml/runs" {
+            return (200, ["workflow_runs": [["id": releve.id, "name": "Utilisation des IA", "status": "completed", "conclusion": "success"]]])
+        }
+        if path == actions + "runs/\(releve.id)/jobs" { return (200, ["jobs": [["id": releve.id, "name": "relever", "status": "completed"]]]) }
+        if path == actions + "jobs/\(releve.id)/logs" { return (200, relevesDemo()) }
+        if path == "/repos/\(repo)/issues/comments" {
+            let texte = marqueur("agy", Date().addingTimeInterval(-1800)) + marqueur("claude", Date().addingTimeInterval(-9000), tokens: 184_000)
+            return (200, [["user": ["login": "github-actions[bot]"], "body": texte]])
+        }
+        if method == "GET", path.hasPrefix("/repos/\(repo)/commits/") {
+            return (200, [
+                "sha": url.lastPathComponent,
+                "html_url": "https://github.com/\(repo)/commit/\(url.lastPathComponent)",
+                "commit": ["message": "feat: ajoute les animations du hero\n\nLe titre apparaît en fondu, sauf si l'utilisateur réduit les animations.",
+                           "author": ["name": "Nolan", "date": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-2400))]],
+                "author": ["login": "nolansvt"],
+                "stats": ["additions": 18, "deletions": 11],
+                "files": demoFiles(for: 16),
+            ])
+        }
+
         // Actions runs, jobs, logs & annulation
         if method == "GET", path == "/repos/\(repo)/actions/runs" {
             return (200, ["workflow_runs": runs])
@@ -197,33 +251,38 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         if method == "PUT", path.hasPrefix("/repos/\(repo)/contents/.atelier/attachments/") {
             return (201, ["content": ["download_url": "https://raw.githubusercontent.com/\(repo)/main/\(path.dropFirst("/repos/\(repo)/contents/".count))"]])
         }
+        if path == "/repos/\(repo)/git/trees/atelier-captures" {
+            return (200, ["tree": ["mobile", "ordinateur"].map { ["path": "pr-15/1/\($0).jpg", "type": "blob", "sha": "cap-\($0)", "size": 1000] }])
+        }
+        if path.hasPrefix("/repos/\(repo)/git/blobs/cap-") {
+            let taille = path.hasSuffix("mobile") ? CGSize(width: 390, height: 844) : CGSize(width: 1280, height: 800)
+            return (200, ["content": Self.captureDemo(taille).base64EncodedString()])
+        }
+        if method == "GET", path.hasPrefix("/repos/\(repo)/git/trees/") {
+            // Le logo n'existe que sur la branche de la PR #15.
+            let avecLogo = path.hasSuffix("/agent/13-agy-1")
+            let fichiers = ["index.html": avecLogo ? "html-logo" : "html-actuel", "styles/tokens.css": "css1"]
+                .merging(avecLogo ? ["assets/logo.svg": "svg1"] : [:]) { a, _ in a }
+            return (200, ["tree": fichiers.map { ["path": $0.key, "type": "blob", "sha": $0.value, "size": 1000] }])
+        }
+        if method == "GET", path.hasPrefix("/repos/\(repo)/git/blobs/") {
+            let texte: String? = switch url.lastPathComponent {
+            case "html-logo": Self.pageAvecLogo
+            case "html-actuel": Self.pageActuelle
+            case "svg1": Self.logo
+            case "css1": Self.jetonsCSS
+            default: nil
+            }
+            return texte.map { (200, ["content": Data($0.utf8).base64EncodedString()]) } ?? (404, ["message": "Not Found"])
+        }
         if method == "GET", path == "/repos/\(repo)/contents/assets/logo.svg" {
-            let svg = """
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-              <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs>
-              <rect width="64" height="64" rx="16" fill="url(#g)"/>
-              <path d="M18 44 L32 18 L46 44 M24 35 H40" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-            </svg>
-            """
-            return (200, ["content": Data(svg.utf8).base64EncodedString(), "sha": "svg1"])
+            return (200, ["content": Data(Self.logo.utf8).base64EncodedString(), "sha": "svg1"])
         }
         if method == "GET", path == "/repos/\(repo)/contents/index.html" {
-            let html = """
-            <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <style>body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#F4F6FA;color:#111827}
-            header{display:flex;align-items:center;gap:12px;padding:16px 20px;background:#fff;border-bottom:1px solid #E2E6EF}
-            .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;text-decoration:none;color:#111827}
-            .hero{padding:36px 20px;text-align:center}.badge{display:inline-block;background:#EEF2FF;color:#4F46E5;font-size:12px;font-weight:600;padding:5px 12px;border-radius:99px}
-            h1{font-size:26px;margin:14px 0 8px}p{color:#6B7280;font-size:15px;line-height:1.5;max-width:320px;margin:0 auto 20px}
-            .btn{display:inline-block;background:#4F46E5;color:#fff;padding:11px 20px;border-radius:12px;font-weight:600;text-decoration:none;font-size:14px}</style></head>
-            <body><header><a class="brand" href="#"><img src="assets/logo.svg" width="32" height="32" alt="Logo"/><span>Site Perso</span></a></header>
-            <section class="hero"><span class="badge">Nouveau logo ✨</span><h1>Bienvenue sur mon site</h1><p>Aperçu en direct de la page d'accueil modifiée par Antigravity dans la PR #15.</p><a class="btn" href="#">Découvrir mes projets</a></section></body></html>
-            """
-            return (200, ["content": Data(html.utf8).base64EncodedString(), "sha": "html1"])
+            return (200, ["content": Data(Self.pageAvecLogo.utf8).base64EncodedString(), "sha": "html1"])
         }
         if method == "GET", path == "/repos/\(repo)/contents/styles/tokens.css" {
-            let css = ":root { --accent: #4F46E5; --radius: 16px; }"
-            return (200, ["content": Data(css.utf8).base64EncodedString(), "sha": "css1"])
+            return (200, ["content": Data(Self.jetonsCSS.utf8).base64EncodedString(), "sha": "css1"])
         }
 
         // Détail, fichiers, merge et fermeture de PR
@@ -265,6 +324,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         }
 
         switch (method, path) {
+        case ("GET", "/repos/\(repo)"): return (200, ["default_branch": "main", "has_pages": false])
         case ("GET", "/user"): return (200, ["login": "nolansvt"])
         case ("GET", "/user/repos"):
             return (200, [repo, "nolansvt/maestro", "nolansvt/cutepets-site", "nolansvt/notes"].map { ["full_name": $0] })
@@ -330,11 +390,34 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         }
     }
 
+    private func marqueur(_ moteur: String, _ date: Date, tokens: Int = 0, fenetres: String = "[]") -> String {
+        "<!-- atelier-usage {\"moteur\":\"\(moteur)\",\"releve\":\"\(ISO8601DateFormatter().string(from: date))\",\"tokens\":\(tokens),\"fenetres\":\(fenetres)} -->\n"
+    }
+
+    private func relevesDemo() -> String {
+        let reset = { (heures: Double) in Int(Date().addingTimeInterval(heures * 3600).timeIntervalSince1970) }
+        return marqueur("codex", releve.date, fenetres: "[{\"minutes\":300,\"utilise\":12,\"reset\":\(reset(4))},{\"minutes\":10080,\"utilise\":81,\"reset\":\(reset(50))}]")
+            + marqueur("claude", releve.date, tokens: 900, fenetres: "[{\"minutes\":300,\"utilise\":62,\"reset\":\(reset(2.4))},{\"minutes\":10080,\"utilise\":8,\"reset\":\(reset(90))}]")
+    }
+
+    private static func captureDemo(_ taille: CGSize) -> Data {
+        UIGraphicsImageRenderer(size: taille).jpegData(withCompressionQuality: 0.7) { ctx in
+            UIColor(red: 0.31, green: 0.27, blue: 0.9, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: taille))
+            ("Site Perso" as NSString).draw(at: CGPoint(x: 32, y: 60), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 44), .foregroundColor: UIColor.white])
+        }
+    }
+
     private func demoComments(for issue: Int) -> [[String: Any]] {
         let fmt = ISO8601DateFormatter()
         switch issue {
         case 13:
             return [[
+                "id": 1000,
+                "user": ["login": "github-actions[bot]"],
+                "created_at": fmt.string(from: Date().addingTimeInterval(-1700)),
+                "body": "Captures de la PR #15\n<!-- atelier-captures {\"pr\":15,\"fichiers\":[\"pr-15/1/mobile.jpg\",\"pr-15/1/ordinateur.jpg\"]} -->",
+            ], [
                 "id": 1001,
                 "user": ["login": "github-actions[bot]"],
                 "created_at": fmt.string(from: Date().addingTimeInterval(-1800)),

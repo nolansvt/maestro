@@ -15,6 +15,8 @@ public struct MoteursForm: Equatable, Sendable {
     public var codexModele: String
     public var codexRepliSurClaude: Bool
     public var branche: String
+    public var capturesWeb: Bool
+    public var capturesNatif: Bool
 
     public static let brancheParDefaut = "agent/{issue}-{moteur}-{run}"
 
@@ -34,6 +36,8 @@ public struct MoteursForm: Equatable, Sendable {
         codexModele = c[path: "codex", "modele"]?.stringValue ?? ""
         codexRepliSurClaude = c[path: "codex", "repliSurClaude"]?.boolValue ?? true
         branche = c[path: "resultat", "branche"]?.stringValue ?? Self.brancheParDefaut
+        capturesWeb = c[path: "captures", "web"]?.boolValue ?? true
+        capturesNatif = c[path: "captures", "natif"]?.boolValue ?? false
     }
 
     public func apply(to base: JSONValue) -> JSONValue {
@@ -56,6 +60,10 @@ public struct MoteursForm: Equatable, Sendable {
             c[path: "codex", "repliSurClaude"] = .bool(codexRepliSurClaude)
         }
         c[path: "resultat", "branche"] = .string(clean(branche).isEmpty ? Self.brancheParDefaut : clean(branche))
+        if base[path: "captures"] != nil || !capturesWeb || capturesNatif {
+            c[path: "captures", "web"] = .bool(capturesWeb)
+            c[path: "captures", "natif"] = .bool(capturesNatif)
+        }
         return c
     }
 }

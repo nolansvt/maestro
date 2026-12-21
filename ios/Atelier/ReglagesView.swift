@@ -245,7 +245,12 @@ struct ReglagesView: View {
                             }
                         }
                     )) {
-                        Label("Notifications de suivi", systemImage: "bell.badge")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("Notifications de suivi", systemImage: "bell.badge")
+                            Text("App fermée, iOS choisit quand vérifier : l'alerte peut tarder.")
+                                .font(.caption)
+                                .foregroundStyle(Theme.texteDiscret)
+                        }
                     }
 
                     Button {
@@ -597,6 +602,16 @@ struct MoteursView: View {
                     Text("Codex")
                 } footer: {
                     Text("Codex n'est jamais choisi par le tri : seulement avec « Codex » sur la demande, #codex, ou comme moteur du projet.")
+                }
+                .listRowBackground(Theme.surface)
+
+                Section {
+                    Toggle("Sites web", isOn: binding.capturesWeb)
+                    Toggle("Apps iOS et macOS", isOn: binding.capturesNatif)
+                } header: {
+                    Text("Captures automatiques des PR")
+                } footer: {
+                    Text("GitHub Actions lance le projet et le photographie. Sur un dépôt privé, les apps iOS et macOS consomment dix fois plus de minutes que les sites.")
                 }
                 .listRowBackground(Theme.surface)
 

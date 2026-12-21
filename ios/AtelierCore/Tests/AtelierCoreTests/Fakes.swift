@@ -6,6 +6,7 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     typealias Route = (pattern: String, status: Int, body: Any?)
     private let routes: [Route]
     private let error: Error?
+    private let lock = NSLock()
     private(set) var requests: [URLRequest] = []
 
     init(_ routes: [Route] = [], error: Error? = nil) {
@@ -19,13 +20,14 @@ final class FakeTransport: HTTPTransport, @unchecked Sendable {
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
+        lock.withLock { requests.append(request) }
         if let error { throw error }
         let path = request.url!.path
         let route = routes.first { path.range(of: $0.pattern, options: .regularExpression) != nil }
         let status = route?.status ?? 404
         let body: Any? = route == nil ? ["message": "Not Found"] : route!.body
-        let data = body.map { try! JSONSerialization.data(withJSONObject: $0, options: [.fragmentsAllowed]) } ?? Data()
+        // Un texte est rendu tel quel, comme un journal d'exécution.
+        let data = (body as? String).map { Data($0.utf8) } ?? body.map { try! JSONSerialization.data(withJSONObject: $0, options: [.fragmentsAllowed]) } ?? Data()
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 

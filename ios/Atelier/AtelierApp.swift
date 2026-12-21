@@ -1,8 +1,12 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct AtelierApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    init() { UNUserNotificationCenter.current().delegate = AffichageNotifications.partage }
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +14,12 @@ struct AtelierApp: App {
                 .environment(model)
                 .tint(Theme.action)
                 .preferredColorScheme(model.apparence.colorScheme)
+        }
+        .onChange(of: phase) { _, nouvelle in
+            if nouvelle == .background { model.planifierVerification() }
+        }
+        .backgroundTask(.appRefresh(AppModel.tacheDeFond)) { [model] in
+            await model.verifierEnFond()
         }
     }
 }

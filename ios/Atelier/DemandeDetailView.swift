@@ -144,7 +144,7 @@ struct DemandeDetailView: View {
                 }
 
                 if let pr = detail.pull, !pr.files.isEmpty {
-                    sectionFichiers(pr)
+                    FichiersModifies(fichiers: pr.files, ouverts: $fichiersOuverts)
                 }
             }
             .padding(Theme.Espace.m)
@@ -352,7 +352,7 @@ struct DemandeDetailView: View {
                 .textCase(.uppercase)
                 .padding(.horizontal, 4)
 
-            ForEach(comments) { c in
+            ForEach(comments.filter { !$0.visibleBody.isEmpty }) { c in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: c.author.contains("bot") ? "sparkles" : "person.circle.fill")
@@ -368,7 +368,7 @@ struct DemandeDetailView: View {
                                 .foregroundStyle(Theme.texteDiscret)
                         }
                     }
-                    Text(c.body.trimmingCharacters(in: .whitespacesAndNewlines))
+                    Text(c.visibleBody)
                         .font(.callout)
                         .foregroundStyle(Theme.texte)
                         .fixedSize(horizontal: false, vertical: true)
@@ -376,98 +376,6 @@ struct DemandeDetailView: View {
                 .carte(padding: 14)
             }
         }
-    }
-
-    // MARK: Fichiers modifiés & Diff
-
-    private func sectionFichiers(_ pr: PullDetails) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Fichiers modifiés (\(pr.files.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.texteDiscret)
-                    .textCase(.uppercase)
-                Spacer()
-                Button(fichiersOuverts.count == pr.files.count ? "Tout replier" : "Tout déplier") {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if fichiersOuverts.count == pr.files.count {
-                            fichiersOuverts.removeAll()
-                        } else {
-                            fichiersOuverts = Set(pr.files.map(\.filename))
-                        }
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.action)
-            }
-            .padding(.horizontal, 4)
-
-            ForEach(pr.files) { fichier in
-                carteFichier(fichier)
-            }
-        }
-    }
-
-    private func carteFichier(_ fichier: PullFile) -> some View {
-        let ouvert = fichiersOuverts.contains(fichier.filename)
-        let (lettre, couleur): (String, Color) = switch fichier.status {
-        case "added": ("A", Theme.succes)
-        case "removed": ("D", Theme.echec)
-        case "renamed": ("R", Theme.agy)
-        default: ("M", Theme.enCours)
-        }
-
-        return VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    if ouvert { fichiersOuverts.remove(fichier.filename) } else { fichiersOuverts.insert(fichier.filename) }
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Text(lettre)
-                        .font(.caption2.monospaced().weight(.bold))
-                        .foregroundStyle(couleur)
-                        .frame(width: 22, height: 22)
-                        .background(couleur.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-
-                    Text(fichier.filename)
-                        .font(.footnote.monospaced().weight(.medium))
-                        .foregroundStyle(Theme.texte)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Spacer(minLength: 6)
-
-                    HStack(spacing: 5) {
-                        if fichier.additions > 0 {
-                            Text("+\(fichier.additions)")
-                                .foregroundStyle(Theme.succes)
-                        }
-                        if fichier.deletions > 0 {
-                            Text("−\(fichier.deletions)")
-                                .foregroundStyle(Theme.echec)
-                        }
-                    }
-                    .font(.caption2.monospaced().weight(.semibold))
-
-                    if fichier.patch != nil {
-                        Image(systemName: ouvert ? "chevron.up" : "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Theme.texteDiscret)
-                    }
-                }
-                .padding(14)
-            }
-            .buttonStyle(.plain)
-
-            if ouvert, let patch = fichier.patch {
-                Divider()
-                DiffView(patch: patch)
-            }
-        }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Rayon.champ, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Rayon.champ, style: .continuous).strokeBorder(Theme.trait, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Rayon.champ, style: .continuous))
     }
 
     // MARK: Diagnostic du run & logs
@@ -558,12 +466,18 @@ struct DemandeDetailView: View {
             }
             chargement = .pret(detail)
             if let pr = detail.pull {
-                preview = await model.github.buildPreview(projet, pr: pr, comments: detail.comments)
+                // Un aperçu en échec n'empêche pas de relire et de merger la PR.
+                do {
+                    preview = try await model.github.buildPreview(projet, pr: pr, comments: detail.comments)
+                } catch is CancellationError {
+                } catch {
+                    erreurAction = error
+                }
             }
             // Charge les jobs et logs du run associé (surtout utile en cas d'échec ou en cours)
             if case .demande(let d) = cible, (d.state == .echec || d.state == .enCours),
                let runs = try? await model.github.listWorkflowRuns(projet, limit: 15),
-               let match = runs.first(where: { $0.name.contains("#\(d.number)") || ($0.headBranch ?? "").contains("-\(d.number)-") || ($0.headBranch ?? "").contains("/\(d.number)-") }) {
+               let match = runs.first(where: { $0.belongs(to: d) }) {
                 let loadedJobs = (try? await model.github.listRunJobs(projet, runId: match.id)) ?? []
                 jobs = loadedJobs
                 if let failedJob = loadedJobs.first(where: { $0.conclusion == "failure" }) ?? loadedJobs.first {
@@ -622,39 +536,5 @@ struct DemandeDetailView: View {
             try? await Task.sleep(for: .seconds(3.2))
             if toast == message { toast = nil }
         }
-    }
-}
-
-/// Rendu lisible d'un diff unifié avec coloration des ajouts, suppressions et hunks.
-private struct DiffView: View {
-    let patch: String
-
-    var body: some View {
-        let lignes = patch.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        ScrollView(.horizontal, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lignes.enumerated()), id: \.offset) { _, ligne in
-                    let (fond, texte): (Color, Color) = if ligne.hasPrefix("@@") {
-                        (Theme.action.opacity(0.09), Theme.action)
-                    } else if ligne.hasPrefix("+") {
-                        (Theme.succes.opacity(0.12), Theme.succes)
-                    } else if ligne.hasPrefix("-") {
-                        (Theme.echec.opacity(0.12), Theme.echec)
-                    } else {
-                        (Color.clear, Theme.texteDiscret)
-                    }
-
-                    Text(ligne.isEmpty ? " " : ligne)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(texte)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(fond)
-                }
-            }
-            .padding(.vertical, 6)
-        }
-        .background(Theme.fond.opacity(0.6))
     }
 }

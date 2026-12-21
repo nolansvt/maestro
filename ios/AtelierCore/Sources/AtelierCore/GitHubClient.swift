@@ -37,7 +37,7 @@ public enum Engine: String, Sendable, CaseIterable, Identifiable {
     }
 }
 
-public enum RequestState: String, Sendable {
+public enum RequestState: String, Sendable, Codable {
     case enAttente = "en-attente", enCours = "en-cours", prPrete = "pr-prete", echec, fermee
     /// L'état peut encore changer sans intervention.
     public var avance: Bool { self == .enAttente || self == .enCours }
@@ -57,9 +57,14 @@ public struct AgentRequest: Equatable, Sendable, Identifiable {
     public let state: RequestState
     public let prNumber: Int?
     public let prURL: URL?
+    /// Faux quand la PR liée est déjà mergée (l'état reste alors « PR prête »).
+    public let isPullOpen: Bool
+    /// Dernier commit de la PR liée.
+    public let pullHead: String?
     public var id: Int { number }
-    public init(number: Int, title: String, engine: Engine?, state: RequestState, prNumber: Int? = nil, prURL: URL?) {
-        self.number = number; self.title = title; self.engine = engine; self.state = state; self.prNumber = prNumber; self.prURL = prURL
+    public init(number: Int, title: String, engine: Engine?, state: RequestState, prNumber: Int? = nil, prURL: URL?, isPullOpen: Bool = false, pullHead: String? = nil) {
+        self.number = number; self.title = title; self.engine = engine; self.state = state
+        self.prNumber = prNumber; self.prURL = prURL; self.isPullOpen = isPullOpen; self.pullHead = pullHead
     }
 }
 
@@ -100,6 +105,8 @@ public struct PullDetails: Equatable, Sendable {
     public let changedFiles: Int
     public let url: URL?
     public let files: [PullFile]
+    /// Dernier commit de la PR : seul repère fiable quand elle vient d'un fork.
+    public let headSha: String?
 
     public var isOpen: Bool { state == "open" }
     public var isMerged: Bool { state == "merged" }
@@ -107,12 +114,12 @@ public struct PullDetails: Equatable, Sendable {
     public init(
         number: Int, title: String, body: String, state: String, mergeableState: String?,
         headBranch: String?, baseBranch: String?, additions: Int, deletions: Int,
-        changedFiles: Int, url: URL?, files: [PullFile]
+        changedFiles: Int, url: URL?, files: [PullFile], headSha: String? = nil
     ) {
         self.number = number; self.title = title; self.body = body; self.state = state
         self.mergeableState = mergeableState; self.headBranch = headBranch; self.baseBranch = baseBranch
         self.additions = additions; self.deletions = deletions; self.changedFiles = changedFiles
-        self.url = url; self.files = files
+        self.url = url; self.files = files; self.headSha = headSha
     }
 }
 
@@ -133,12 +140,14 @@ public struct WorkflowRun: Equatable, Sendable, Identifiable {
     public let headBranch: String?
     public let createdAt: Date?
     public let url: URL?
+    /// Titre de la demande qui a lancé l'exécution.
+    public let displayTitle: String?
 
     public var isActive: Bool { status == "in_progress" || status == "queued" || status == "waiting" }
 
-    public init(id: Int, name: String, status: String, conclusion: String?, headBranch: String?, createdAt: Date?, url: URL?) {
+    public init(id: Int, name: String, status: String, conclusion: String?, headBranch: String?, createdAt: Date?, url: URL?, displayTitle: String? = nil) {
         self.id = id; self.name = name; self.status = status; self.conclusion = conclusion
-        self.headBranch = headBranch; self.createdAt = createdAt; self.url = url
+        self.headBranch = headBranch; self.createdAt = createdAt; self.url = url; self.displayTitle = displayTitle
     }
 }
 
@@ -196,6 +205,13 @@ public enum ProjectType: String, Equatable, Sendable {
     }
 }
 
+public struct PreviewCapture: Equatable, Sendable, Identifiable {
+    public let name: String
+    public let data: Data
+    public var id: String { name }
+    public init(name: String, data: Data) { self.name = name; self.data = data }
+}
+
 public struct PreviewContent: Equatable, Sendable {
     public let projectType: ProjectType
     public let liveURL: URL?
@@ -204,9 +220,11 @@ public struct PreviewContent: Equatable, Sendable {
     public let svgFilename: String?
     public let imageURLs: [URL]
     public let highlights: [String]
+    /// Captures prises par GitHub Actions sur la branche de la PR.
+    public let captures: [PreviewCapture]
 
     public var hasVisualPreview: Bool {
-        liveURL != nil || inlineHTML != nil || svgMarkup != nil || !imageURLs.isEmpty
+        liveURL != nil || inlineHTML != nil || svgMarkup != nil || !imageURLs.isEmpty || !captures.isEmpty
     }
 
     public init(
@@ -216,7 +234,8 @@ public struct PreviewContent: Equatable, Sendable {
         svgMarkup: String? = nil,
         svgFilename: String? = nil,
         imageURLs: [URL] = [],
-        highlights: [String] = []
+        highlights: [String] = [],
+        captures: [PreviewCapture] = []
     ) {
         self.projectType = projectType
         self.liveURL = liveURL
@@ -225,6 +244,7 @@ public struct PreviewContent: Equatable, Sendable {
         self.svgFilename = svgFilename
         self.imageURLs = imageURLs
         self.highlights = highlights
+        self.captures = captures
     }
 }
 
@@ -256,9 +276,11 @@ public struct ExternalPullRequest: Equatable, Sendable, Identifiable {
     public let branch: String?
     public let updatedAt: Date?
     public let url: URL?
+    /// Dernier commit de la PR.
+    public let head: String?
     public var id: Int { number }
 
-    public init(number: Int, title: String, state: String, author: String, branch: String?, updatedAt: Date?, url: URL?) {
+    public init(number: Int, title: String, state: String, author: String, branch: String?, updatedAt: Date?, url: URL?, head: String? = nil) {
         self.number = number
         self.title = title
         self.state = state
@@ -266,6 +288,7 @@ public struct ExternalPullRequest: Equatable, Sendable, Identifiable {
         self.branch = branch
         self.updatedAt = updatedAt
         self.url = url
+        self.head = head
     }
 }
 
@@ -311,7 +334,7 @@ public actor GitHubClient {
 
     // MARK: Requêtes
 
-    private func request(_ path: String, method: String = "GET", body: Any? = nil, allow404: Bool = false) async throws -> Data? {
+    func request(_ path: String, method: String = "GET", body: Any? = nil, allow404: Bool = false) async throws -> Data? {
         var req = URLRequest(url: URL(string: path, relativeTo: api)!)
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -331,7 +354,7 @@ public actor GitHubClient {
         return data
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ data: Data?) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data?) throws -> T {
         do { return try JSONDecoder().decode(T.self, from: data ?? Data()) } catch {
             throw GitHubError(message: "Réponse inattendue de GitHub.", status: 0)
         }
@@ -442,7 +465,7 @@ public actor GitHubClient {
         struct Label: Decodable { let name: String }
         struct I: Decodable { let number: Int; let title: String; let state: String?; let labels: [Label]; let pull_request: JSONValue? }
         struct HeadRepo: Decodable { let full_name: String }
-        struct Head: Decodable { let ref: String?; let repo: HeadRepo? }
+        struct Head: Decodable { let ref: String?; let sha: String?; let repo: HeadRepo? }
         struct User: Decodable { let login: String }
         struct P: Decodable {
             let number: Int?
@@ -476,7 +499,8 @@ public actor GitHubClient {
                 : pr != nil ? .prPrete
                 : issue.state == "closed" ? .fermee : .enAttente
             let engine = Engine.allCases.first { labels.contains($0.rawValue) }
-            return AgentRequest(number: issue.number, title: issue.title, engine: engine, state: state, prNumber: pr?.number, prURL: pr.flatMap { URL(string: $0.html_url) })
+            return AgentRequest(number: issue.number, title: issue.title, engine: engine, state: state, prNumber: pr?.number,
+                                prURL: pr.flatMap { URL(string: $0.html_url) }, isPullOpen: pr?.state == "open", pullHead: pr?.head?.sha)
         }
 
         let externalPRs = pulls.compactMap { pr -> ExternalPullRequest? in
@@ -489,14 +513,15 @@ public actor GitHubClient {
                 author: pr.user?.login ?? "Inconnu",
                 branch: pr.head?.ref,
                 updatedAt: pr.updated_at.flatMap(Self.parseISO8601),
-                url: URL(string: pr.html_url)
+                url: URL(string: pr.html_url),
+                head: pr.head?.sha
             )
         }
 
         return (requests, externalPRs)
     }
 
-    private static func parseISO8601(_ raw: String) -> Date? {
+    static func parseISO8601(_ raw: String) -> Date? {
         let withFrac = ISO8601DateFormatter()
         withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = withFrac.date(from: raw) { return d }
@@ -541,7 +566,14 @@ public actor GitHubClient {
     public func listIssueComments(_ fullName: String, number: Int) async throws -> [IssueComment] {
         struct User: Decodable { let login: String }
         struct C: Decodable { let id: Int; let body: String?; let created_at: String?; let user: User? }
-        let items = try decode([C].self, try await request("/repos/\(fullName)/issues/\(number)/comments?per_page=30"))
+        // Les plus récents sont à la fin : chaque suite en ajoute, il faut lire toutes les pages.
+        let parPage = 100, pagesMax = 5
+        var items: [C] = []
+        for page in 1...pagesMax {
+            let lot = try decode([C].self, try await request("/repos/\(fullName)/issues/\(number)/comments?per_page=\(parPage)&page=\(page)"))
+            items += lot
+            if lot.count < parPage { break }
+        }
         return items.map {
             IssueComment(
                 id: $0.id,
@@ -553,7 +585,7 @@ public actor GitHubClient {
     }
 
     public func getPullDetail(_ fullName: String, prNumber: Int) async throws -> PullDetails {
-        struct Branch: Decodable { let ref: String? }
+        struct Branch: Decodable { let ref: String?; let sha: String? }
         struct P: Decodable {
             let number: Int
             let title: String
@@ -594,7 +626,8 @@ public actor GitHubClient {
             deletions: pr.deletions ?? files.reduce(0) { $0 + $1.deletions },
             changedFiles: pr.changed_files ?? files.count,
             url: pr.html_url.flatMap(URL.init(string:)),
-            files: files.map { PullFile(filename: $0.filename, status: $0.status, additions: $0.additions, deletions: $0.deletions, patch: $0.patch) }
+            files: files.map { PullFile(filename: $0.filename, status: $0.status, additions: $0.additions, deletions: $0.deletions, patch: $0.patch) },
+            headSha: pr.head?.sha
         )
     }
 
@@ -614,6 +647,10 @@ public actor GitHubClient {
 
     /// Liste les exécutions récentes de GitHub Actions.
     public func listWorkflowRuns(_ fullName: String, limit: Int = 10) async throws -> [WorkflowRun] {
+        try await listRuns("/repos/\(fullName)/actions/runs?per_page=\(limit)")
+    }
+
+    func listRuns(_ path: String) async throws -> [WorkflowRun] {
         struct Run: Decodable {
             let id: Int
             let name: String?
@@ -622,9 +659,10 @@ public actor GitHubClient {
             let head_branch: String?
             let created_at: String?
             let html_url: String?
+            let display_title: String?
         }
         struct Wrapper: Decodable { let workflow_runs: [Run] }
-        let data = try await request("/repos/\(fullName)/actions/runs?per_page=\(limit)")
+        let data = try await request(path)
         let wrapper = try decode(Wrapper.self, data)
         return wrapper.workflow_runs.map {
             WorkflowRun(
@@ -634,7 +672,8 @@ public actor GitHubClient {
                 conclusion: $0.conclusion,
                 headBranch: $0.head_branch,
                 createdAt: $0.created_at.flatMap(Self.parseISO8601),
-                url: $0.html_url.flatMap(URL.init(string:))
+                url: $0.html_url.flatMap(URL.init(string:)),
+                displayTitle: $0.display_title
             )
         }
     }
@@ -723,12 +762,15 @@ public actor GitHubClient {
     }
 
     /// Construit un aperçu intelligent selon le type de projet (Web, iOS, Backend, SVG/Images).
-    public func buildPreview(_ fullName: String, pr: PullDetails, comments: [IssueComment]) async -> PreviewContent {
+    public func buildPreview(_ fullName: String, pr: PullDetails, comments: [IssueComment]) async throws -> PreviewContent {
+        let ref = pr.headSha ?? pr.headBranch
         let names = pr.files.map(\.filename)
         let type = Self.detectProjectType(files: names)
         let allText = ([pr.body] + comments.map(\.body)).joined(separator: "\n")
         let liveURL = Self.extractPreviewURL(from: allText)
-        let imageURLs = Self.extractImageURLs(from: allText)
+        // Les captures d'Actions sont lues avec le jeton : leur adresse publique échoue sur un dépôt privé.
+        let imageURLs = Self.extractImageURLs(from: allText).filter { !$0.path.contains("/blob/\(Self.capturesBranch)/") }
+        let captures = try await loadCaptures(fullName, pr: pr.number, comments: comments)
 
         var inlineHTML: String?
         var svgMarkup: String?
@@ -736,23 +778,13 @@ public actor GitHubClient {
 
         if let svgFile = pr.files.first(where: { $0.filename.lowercased().hasSuffix(".svg") && $0.status != "removed" }) {
             svgFilename = svgFile.filename
-            svgMarkup = try? await readTextFile(fullName, path: svgFile.filename, ref: pr.headBranch)
+            svgMarkup = try await readTextFile(fullName, path: svgFile.filename, ref: ref)
         }
 
-        if type == .web, liveURL == nil,
-           let htmlFile = pr.files.first(where: { $0.filename.lowercased().hasSuffix(".html") && $0.status != "removed" }),
-           var html = try? await readTextFile(fullName, path: htmlFile.filename, ref: pr.headBranch) {
-            // Injecte aussi un éventuel fichier CSS modifié dans la PR pour un rendu fidèle
-            if let cssFile = pr.files.first(where: { $0.filename.lowercased().hasSuffix(".css") && $0.status != "removed" }),
-               let css = try? await readTextFile(fullName, path: cssFile.filename, ref: pr.headBranch) {
-                html = html.replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
-            }
-            // Remplace une référence directe au SVG modifié par un data URI pour un rendu autonome
-            if let svgName = svgFilename, let svg = svgMarkup,
-               let b64 = svg.data(using: .utf8)?.base64EncodedString() {
-                html = html.replacingOccurrences(of: svgName, with: "data:image/svg+xml;base64,\(b64)")
-            }
-            inlineHTML = html
+        // Page lue sur la branche de la PR, même si seuls ses styles ou scripts changent.
+        if !type.isNative, liveURL == nil, let ref {
+            let pages = pr.files.filter { $0.filename.lowercased().hasSuffix(".html") && $0.status != "removed" }.map(\.filename)
+            inlineHTML = try await staticPage(fullName, ref: ref, preferred: pages)
         }
 
         let highlights = Self.buildHighlights(type: type, files: pr.files)
@@ -763,7 +795,8 @@ public actor GitHubClient {
             svgMarkup: svgMarkup,
             svgFilename: svgFilename,
             imageURLs: imageURLs,
-            highlights: highlights
+            highlights: highlights,
+            captures: captures
         )
     }
 

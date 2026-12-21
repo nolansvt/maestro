@@ -4,12 +4,12 @@ import Foundation
 
 /// Gère la Live Activity (Dynamic Island / écran verrouillé) lorsqu'une demande tourne.
 enum LiveActivityManager {
-    static func sync(projet: String, requests: [AgentRequest], resetDate: Date?) {
+    static func sync(projet: String, requests: [AgentRequest], resetDate: Date?) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let actives = requests.filter { $0.state == .enCours }
         let prPretes = requests.filter { $0.state == .prPrete }.count
 
-        Task.detached {
+        await Task.detached {
             guard let premiere = actives.first else {
                 for activity in Activity<AtelierActivityAttributes>.activities {
                     await activity.end(nil, dismissalPolicy: .immediate)
@@ -35,6 +35,6 @@ enum LiveActivityManager {
                     pushType: nil
                 )
             }
-        }
+        }.value
     }
 }

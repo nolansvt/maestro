@@ -7,6 +7,7 @@ struct PreviewCardView: View {
     let preview: PreviewContent
     @State private var pleinEcran = false
     @State private var modeWeb = ModeWeb.page
+    @State private var captureOuverte: PreviewCapture?
 
     enum ModeWeb: String, CaseIterable, Identifiable {
         case page, svg
@@ -78,6 +79,8 @@ struct PreviewCardView: View {
                 }
             }
 
+            if !preview.captures.isEmpty { galerieCaptures }
+
             // 2. Images / captures jointes dans la PR ou les commentaires
             if !preview.imageURLs.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -125,7 +128,7 @@ struct PreviewCardView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "iphone.gen3")
                         .foregroundStyle(Theme.action)
-                    Text("Projet Swift / iOS : le rendu visuel nécessite Xcode, consulte les écrans SwiftUI touchés et le diff ci-dessous.")
+                    Text("Projet Swift / iOS : active les captures automatiques dans Réglages › Moteurs pour voir l'écran ici.")
                         .font(.caption)
                         .foregroundStyle(Theme.texteDiscret)
                 }
@@ -134,6 +137,7 @@ struct PreviewCardView: View {
             }
         }
         .carte()
+        .sheet(item: $captureOuverte) { CapturePleinEcran(capture: $0) }
         .sheet(isPresented: $pleinEcran) {
             NavigationStack {
                 Group {
@@ -157,6 +161,32 @@ struct PreviewCardView: View {
         }
     }
 
+    private var galerieCaptures: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(preview.captures) { capture in
+                    if let image = UIImage(data: capture.data) {
+                        Button { captureOuverte = capture } label: {
+                            VStack(spacing: 5) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(height: 260)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.trait, lineWidth: 1))
+                                Text(capture.name.capitalized)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Theme.texteDiscret)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Capture \(capture.name), agrandir")
+                    }
+                }
+            }
+        }
+    }
+
     private func wrapSVG(_ svg: String) -> String {
         """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -165,6 +195,29 @@ struct PreviewCardView: View {
         svg{max-width:75%;max-height:75%;filter:drop-shadow(0 6px 16px rgba(0,0,0,0.12));}</style></head>
         <body>\(svg)</body></html>
         """
+    }
+}
+
+/// Une capture en grand, défilable.
+private struct CapturePleinEcran: View {
+    @Environment(\.dismiss) private var dismiss
+    let capture: PreviewCapture
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let image = UIImage(data: capture.data) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .accessibilityLabel("Capture \(capture.name)")
+                }
+            }
+            .background(Theme.fond)
+            .navigationTitle(capture.name.capitalized)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fermer") { dismiss() } }
+            }
+        }
     }
 }
 
@@ -177,9 +230,14 @@ struct WebPreviewView: UIViewRepresentable {
 
     let source: Source
 
+    /// Domaine réservé qui ne mène nulle part : sans origine, WebKit interdit `localStorage` et les pages qui s'en servent plantent.
+    private static let origineLocale = URL(string: "https://apercu.invalid/")
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        // Les pages de tous les dépôts partagent la même origine : rien ne doit passer d'un aperçu à l'autre.
+        config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -194,7 +252,7 @@ struct WebPreviewView: UIViewRepresentable {
         case .url(let url):
             webView.load(URLRequest(url: url))
         case .html(let html):
-            webView.loadHTMLString(html, baseURL: nil)
+            webView.loadHTMLString(html, baseURL: Self.origineLocale)
         }
     }
 
