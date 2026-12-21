@@ -18,5 +18,6 @@
     "fuseau": "Europe/Paris",
     "jours": [1, 2, 3, 4, 5]
   },
+  "captures": { "web": true, "natif": false },
   "resultat": { "branche": "agent/{issue}-{moteur}-{run}" }
 }
