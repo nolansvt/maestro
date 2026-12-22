@@ -1,7 +1,12 @@
 import AtelierCore
 import Foundation
 import Observation
+import OSLog
 import SwiftUI
+
+enum Journal {
+    static let suivi = Logger(subsystem: "com.nolansvt.atelier", category: "suivi")
+}
 
 enum Onglet: Hashable { case projets, demande, suivi, reglages }
 
@@ -110,7 +115,27 @@ final class AppModel {
     var onglet: Onglet
     var brouillon = Brouillon()
     /// Liste des dépôts chargés, partagée pour le sélecteur rapide dans Demande et Suivi.
-    var repos: [Repo] = []
+    var repos: [Repo] = [] {
+        // Siri propose ces projets sans ouvrir l'app ni appeler GitHub.
+        didSet { if !repos.isEmpty { defaults.set(reposActifs.map(\.fullName), forKey: Self.cleProjets) } }
+    }
+    static let cleProjets = "projetsActifs"
+    /// Derniers relevés d'utilisation des moteurs.
+    var releves: [UsageReading] = []
+    /// Une première lecture a eu lieu : la suivante attend la fin d'une exécution.
+    var utilisationLue = false
+    /// Dernier état connu des demandes de chaque projet, gardé pour les vérifications en fond.
+    /// Relu à chaque accès : Siri y écrit avec son propre `AppModel` pendant que l'app est en mémoire.
+    var passages: [String: [Int: RequestSnapshot]] {
+        get {
+            defaults.data(forKey: "passages").flatMap { try? JSONDecoder().decode([String: [Int: RequestSnapshot]].self, from: $0) } ?? [:]
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "passages") }
+        }
+    }
+    /// Dernière suite envoyée : GitHub met un moment à démarrer, le Suivi continue donc d'actualiser.
+    var derniereSuite: Date?
     /// Message de réussite affiché brièvement en haut du Suivi.
     var annonce: String?
 
@@ -197,6 +222,9 @@ final class AppModel {
         guard nouveau != githubToken else { return }
         githubToken = nouveau
         repos = []
+        passages = [:]
+        releves = []
+        utilisationLue = false
         renouvelerClient()
         if !demo { Keychain.set(githubToken, for: "github") }
     }

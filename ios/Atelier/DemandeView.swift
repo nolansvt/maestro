@@ -569,6 +569,7 @@ struct DemandeView: View {
                 body: corps,
                 labels: b.moteur == .auto ? [] : [b.moteur.rawValue]
             )
+            model.surveiller(issue.number, projet: projet)
             envois += 1
             model.brouillon = Brouillon()
             model.annoncer("Demande envoyée : #\(issue.number)")

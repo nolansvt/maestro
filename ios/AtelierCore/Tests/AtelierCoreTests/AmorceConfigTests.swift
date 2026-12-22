@@ -45,23 +45,6 @@ struct AmorceConfigTests {
         #expect(sealed != msg)
     }
 
-    @Test func quotaEtFenetreCinqHeures() {
-        let now = Date()
-        let runs = [
-            WorkflowRun(id: 1, name: "Atelier · Claude (#14)", status: "in_progress", conclusion: nil, headBranch: "agent/14-claude", createdAt: now.addingTimeInterval(-3600), url: nil),
-            WorkflowRun(id: 2, name: "Atelier · Antigravity (#13)", status: "completed", conclusion: "success", headBranch: "agent/13-agy", createdAt: now.addingTimeInterval(-7200), url: nil),
-        ]
-        let win = QuotaEstimator.computeWindow(amorce: nil, runs: runs, now: now)
-        #expect(win != nil)
-        #expect(win!.remainingSeconds > 3.9 * 3600 && win!.remainingSeconds <= 4.0 * 3600 + 1)
-
-        let quotas = QuotaEstimator.estimateQuotas(runs: runs, now: now)
-        #expect(quotas.count == 3)
-        #expect(quotas[0].runsInWindow == 1)
-        #expect(quotas[0].remainingPercent == 86)
-        #expect(quotas[1].runsInWindow == 1)
-    }
-
     @Test func syncSecretEtJobsLogs() async throws {
         let pubB64 = Data(repeating: 9, count: 32).base64EncodedString()
         let t = FakeTransport([

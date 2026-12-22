@@ -7,7 +7,6 @@ struct SuiviView: View {
     @State private var runsRecents: [WorkflowRun] = []
     @State private var amorceConfig: AmorceConfig?
     @State private var runAAnnuler: WorkflowRun?
-    @State private var etatsPrecedents: [Int: RequestState] = [:]
     @State private var suite: AgentRequest?
 
     private var runsActifs: [WorkflowRun] { runsRecents.filter(\.isActive) }
@@ -124,6 +123,11 @@ struct SuiviView: View {
         case .pret(let activite):
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if let projet = model.projet {
+                        ApercuProjetCard(projet: projet, activite: activite, tour: tour)
+                            .id(projet)
+                    }
+
                     selecteurVue(activite)
 
                     switch vue {
@@ -137,6 +141,7 @@ struct SuiviView: View {
             }
             .refreshable {
                 await charger()
+                await model.chargerUtilisation()
                 tour += 1
             }
         }
@@ -192,7 +197,7 @@ struct SuiviView: View {
 
     @ViewBuilder
     private func contenuDemandes(_ demandes: [AgentRequest]) -> some View {
-        FenetreQuotaCard(amorce: amorceConfig, runs: runsRecents)
+        FenetreQuotaCard(amorce: amorceConfig)
 
         if !runsActifs.isEmpty {
             ForEach(runsActifs) { run in
@@ -541,11 +546,9 @@ struct SuiviView: View {
                         .foregroundStyle(Theme.texteDiscret)
                 }
 
-                if commit.url != nil {
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.texteDiscret)
-                }
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.texteDiscret.opacity(0.7))
             }
 
             Text(commit.message)
@@ -564,21 +567,15 @@ struct SuiviView: View {
         }
         .carte(padding: 14)
 
-        return Group {
-            if let url = commit.url {
-                Link(destination: url) { contenuCarte }
-                    .buttonStyle(.plain)
-            } else {
-                contenuCarte
-            }
-        }
+        return NavigationLink { CommitDetailView(commit: commit) } label: { contenuCarte }
+            .buttonStyle(.plain)
     }
 
     private func carteRunActif(_ run: WorkflowRun) -> some View {
         HStack(spacing: 12) {
             PointPulsant(couleur: Theme.enCours)
             VStack(alignment: .leading, spacing: 2) {
-                Text(run.name)
+                Text(run.displayTitle ?? run.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.texte)
                     .lineLimit(1)
@@ -639,30 +636,23 @@ struct SuiviView: View {
                 amorceConfig = AmorceConfig(from: cfg.data)
             }
             if !Task.isCancelled, model.projet == projet {
-                if model.notificationsActives && !etatsPrecedents.isEmpty {
-                    for d in activite.requests {
-                        if let prev = etatsPrecedents[d.number], prev.avance, !d.state.avance {
-                            let titre = d.state == .prPrete ? "PR prête (#\(d.number))" : "Demande terminée (#\(d.number))"
-                            LocalNotifier.notifier(titre: titre, corps: d.title)
-                        }
-                    }
-                }
-                etatsPrecedents = Dictionary(uniqueKeysWithValues: activite.requests.map { ($0.number, $0.state) })
                 runsRecents = runs
                 chargement = .pret(activite)
-                let fenetre = QuotaEstimator.computeWindow(amorce: amorceConfig, runs: runs)
-                WidgetSnapshotStore.save(
-                    projet: projet.partiesDepot.nom,
-                    enCours: activite.requests.filter { $0.state == .enCours }.count,
-                    prPretes: activite.requests.filter { $0.state == .prPrete }.count,
-                    resetDate: fenetre?.reset
-                )
-                LiveActivityManager.sync(projet: projet.partiesDepot.nom, requests: activite.requests, resetDate: fenetre?.reset)
+                let terminees = await model.constater(activite.requests, projet: projet)
+                // Chaque exécution terminée laisse un relevé d'utilisation.
+                if !model.utilisationLue || !terminees.isEmpty { await model.chargerUtilisation() }
+                let fenetre = QuotaEstimator.computeWindow(amorce: amorceConfig, usage: EngineUsage.summarize(model.releves))
+                await model.publier(activite.requests, projet: projet, reset: fenetre?.reset)
             }
         } catch is CancellationError {
         } catch {
             if !Task.isCancelled, model.projet == projet { chargement = .erreur(error) }
         }
+    }
+
+    private static let delaiDemarrage: TimeInterval = 3 * 60
+    private var suiteEnDemarrage: Bool {
+        model.derniereSuite.map { Date().timeIntervalSince($0) < Self.delaiDemarrage } ?? false
     }
 
     /// Charge, puis actualise tant qu'une demande avance : toutes les 20 s, plus espacé après une erreur.
@@ -672,110 +662,12 @@ struct SuiviView: View {
         var attente = 20.0
         while !Task.isCancelled {
             switch chargement {
-            case .pret(let act) where !act.requests.contains(where: \.state.avance): return
+            case .pret(let act) where !act.requests.contains(where: \.state.avance) && !suiteEnDemarrage: return
             case .erreur: attente = min(attente * 2, 300)
             default: attente = 20
             }
             try? await Task.sleep(for: .seconds(attente))
             if !Task.isCancelled, suite == nil { await charger() }
-        }
-    }
-}
-
-/// Feuille « Continuer » : la suite part en commentaire « /agent … » avec choix visuel du moteur.
-struct SuiteView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let demande: AgentRequest
-    @State private var texte = ""
-    @State private var moteur = ChoixMoteur.auto
-    @State private var occupe = false
-    @State private var erreur: Error?
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Espace.m) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(demande.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.texte)
-                        TextField("Ce qu'il reste à faire…", text: $texte, axis: .vertical)
-                            .lineLimit(4...10)
-                            .padding(12)
-                            .background(Theme.fond, in: RoundedRectangle(cornerRadius: Theme.Rayon.champ, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.Rayon.champ, style: .continuous).strokeBorder(Theme.trait))
-                    }
-                    .carte()
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Moteur pour cette suite")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Theme.texteDiscret)
-                            .textCase(.uppercase)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(ChoixMoteur.allCases) { choix in
-                                    let actif = moteur == choix
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.15)) { moteur = choix }
-                                    } label: {
-                                        Label(choix.nom, systemImage: choix.icone)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(actif ? Theme.surAction : Theme.texte)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 8)
-                                            .background(actif ? choix.couleur : Theme.surfaceHaute, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
-                        Text("Repart de la branche principale et ouvre une nouvelle PR.")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.texteDiscret)
-                    }
-                    .carte()
-
-                    if let erreur { ErreurView(erreur: erreur) }
-                }
-                .padding(Theme.Espace.m)
-            }
-            .background(Theme.fond)
-            .navigationTitle("Suite de #\(demande.number)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if occupe {
-                        ProgressView()
-                    } else {
-                        Button("Envoyer") { occupe = true; Task { await envoyer() } }
-                            .fontWeight(.semibold)
-                            .disabled(texte.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .sensoryFeedback(.error, trigger: erreur != nil) { _, nouveau in nouveau }
-    }
-
-    private func envoyer() async {
-        guard let projet = model.projet else { return }
-        occupe = true
-        erreur = nil
-        defer { occupe = false }
-        let propre = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tag = moteur == .auto ? "" : " #\(moteur.rawValue)"
-        do {
-            try await model.github.comment(projet, number: demande.number, body: "/agent \(propre)\(tag)")
-            model.annoncer("Suite envoyée sur #\(demande.number)")
-            dismiss()
-        } catch {
-            erreur = error
         }
     }
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const stripCommand = (comment) => String(comment ?? '').replace(/^\s*\/agent\b[:\s]*/i, '').trim();
 
-export function buildPrompt({ title, body, comment }) {
+export function buildPrompt({ title, body, comment, pr }) {
   const parts = [
     'Tu travailles sur ce dépôt pour réaliser la demande ci-dessous.',
     '',
@@ -21,16 +21,20 @@ export function buildPrompt({ title, body, comment }) {
   ];
   if (body && String(body).trim()) parts.push('', String(body).trim());
   const follow = stripCommand(comment);
-  if (follow) parts.push('', '## Suite demandée', follow);
+  if (follow) {
+    parts.push('', '## Suite demandée');
+    if (pr) parts.push(`La branche contient déjà le travail de la PR #${pr} : complète-le, ne repars pas de zéro.`, '');
+    parts.push(follow);
+  }
   return parts.join('\n') + '\n';
 }
 
-// CLI : node router/prompt.mjs <sortie> ; lit ISSUE_TITLE, ISSUE_BODY, COMMENT_BODY.
+// CLI : node router/prompt.mjs <sortie> ; lit ISSUE_TITLE, ISSUE_BODY, COMMENT_BODY, ATELIER_PR.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = process.argv[2];
   if (!out) {
     console.error('usage : node router/prompt.mjs <sortie>');
     process.exit(2);
   }
-  writeFileSync(out, buildPrompt({ title: process.env.ISSUE_TITLE, body: process.env.ISSUE_BODY, comment: process.env.COMMENT_BODY }));
+  writeFileSync(out, buildPrompt({ title: process.env.ISSUE_TITLE, body: process.env.ISSUE_BODY, comment: process.env.COMMENT_BODY, pr: process.env.ATELIER_PR }));
 }

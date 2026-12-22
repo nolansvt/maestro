@@ -127,6 +127,18 @@ public struct Assistant: Sendable {
         return .issue(try draft(r))
     }
 
+    /// Reformule si l'assistant répond à temps ; sinon garde le texte tel quel (Siri n'attend pas longtemps).
+    public func quickDraft(_ text: String, within limit: Duration) async -> IssueDraft {
+        guard !apiKey.isEmpty else { return draftWithoutAssistant(text) }
+        return await withTaskGroup(of: IssueDraft?.self) { group in
+            group.addTask { try? await reformulate(text) }
+            group.addTask { try? await Task.sleep(for: limit); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? draftWithoutAssistant(text)
+        }
+    }
+
     /// Vérifie que la clé Gemini et le modèle répondent correctement.
     public func testConnection() async throws {
         var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model)")!)

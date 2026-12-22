@@ -25,58 +25,21 @@ public struct WindowStatus: Equatable, Sendable {
     }
 }
 
-/// Estimation de consommation et de tokens restants par moteur sur sa fenêtre courante.
-public struct EngineQuotaEstimate: Equatable, Sendable, Identifiable {
-    public let engine: Engine
-    public let runsInWindow: Int
-    public let estimatedTokensUsed: Int
-    public let estimatedTokensCapacity: Int
-    public let windowLabel: String
-
-    public var id: String { engine.rawValue }
-    public var estimatedTokensRemaining: Int { max(0, estimatedTokensCapacity - estimatedTokensUsed) }
-    public var remainingRatio: Double {
-        guard estimatedTokensCapacity > 0 else { return 0 }
-        return max(0, min(1, Double(estimatedTokensRemaining) / Double(estimatedTokensCapacity)))
-    }
-    public var remainingPercent: Int { Int((remainingRatio * 100).rounded()) }
-
-    public static func formatTokens(_ count: Int) -> String {
-        if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000) }
-        if count >= 1_000 { return "\(count / 1_000)k" }
-        return "\(count)"
-    }
-
-    public init(engine: Engine, runsInWindow: Int, estimatedTokensUsed: Int, estimatedTokensCapacity: Int, windowLabel: String) {
-        self.engine = engine
-        self.runsInWindow = runsInWindow
-        self.estimatedTokensUsed = estimatedTokensUsed
-        self.estimatedTokensCapacity = estimatedTokensCapacity
-        self.windowLabel = windowLabel
-    }
-}
-
 public enum QuotaEstimator {
     private static let fiveHours: TimeInterval = 5 * 3600
 
-    /// Calcule la fenêtre active de 5 h (soit depuis le planning d'amorce, soit depuis le dernier run Claude).
-    public static func computeWindow(amorce: AmorceConfig?, runs: [WorkflowRun], now: Date = Date()) -> WindowStatus? {
-        // 1. Si un run Claude a démarré dans les 5 dernières heures, on suit sa fenêtre réelle.
-        let recentClaude = runs
-            .filter { ($0.name.lowercased().contains("claude") || ($0.headBranch ?? "").lowercased().contains("claude")) }
-            .compactMap(\.createdAt)
-            .filter { now.timeIntervalSince($0) >= 0 && now.timeIntervalSince($0) < fiveHours }
-            .min()
-
-        if let start = recentClaude {
-            let reset = start.addingTimeInterval(fiveHours)
-            let elapsed = now.timeIntervalSince(start)
+    /// Fenêtre de 5 h de Claude : la vraie si un relevé la donne, sinon celle du planning d'amorce.
+    public static func computeWindow(amorce: AmorceConfig?, usage: [EngineUsage], now: Date = Date()) -> WindowStatus? {
+        // 1. Heure de renouvellement donnée par Claude.
+        let claude = usage.first { $0.engine == .claude }?.windows.first { $0.minutes == 300 }
+        if let reset = claude?.resetsAt, reset > now {
+            let start = reset.addingTimeInterval(-fiveHours)
             return WindowStatus(
                 start: start,
                 reset: reset,
-                progress: max(0, min(1, elapsed / fiveHours)),
-                remainingSeconds: max(0, reset.timeIntervalSince(now)),
-                source: "Run Claude actif"
+                progress: max(0, min(1, now.timeIntervalSince(start) / fiveHours)),
+                remainingSeconds: reset.timeIntervalSince(now),
+                source: "Relevé Claude"
             )
         }
 
@@ -107,53 +70,5 @@ public enum QuotaEstimator {
             }
         }
         return nil
-    }
-
-    /// Estime les tokens consommés et restants par moteur à partir des runs récents.
-    public static func estimateQuotas(runs: [WorkflowRun], now: Date = Date()) -> [EngineQuotaEstimate] {
-        let cutoff5h = now.addingTimeInterval(-fiveHours)
-        let cutoff24h = now.addingTimeInterval(-24 * 3600)
-
-        let claudeRuns = runs.filter { r in
-            guard let d = r.createdAt, d >= cutoff5h else { return false }
-            let hay = "\(r.name) \(r.headBranch ?? "")".lowercased()
-            return hay.contains("claude")
-        }.count
-
-        let agyRuns = runs.filter { r in
-            guard let d = r.createdAt, d >= cutoff24h else { return false }
-            let hay = "\(r.name) \(r.headBranch ?? "")".lowercased()
-            return hay.contains("agy") || hay.contains("antigravity")
-        }.count
-
-        let codexRuns = runs.filter { r in
-            guard let d = r.createdAt, d >= cutoff5h else { return false }
-            let hay = "\(r.name) \(r.headBranch ?? "")".lowercased()
-            return hay.contains("codex")
-        }.count
-
-        return [
-            EngineQuotaEstimate(
-                engine: .claude,
-                runsInWindow: claudeRuns,
-                estimatedTokensUsed: claudeRuns * 28_000,
-                estimatedTokensCapacity: 200_000,
-                windowLabel: "Fenêtre 5 h"
-            ),
-            EngineQuotaEstimate(
-                engine: .agy,
-                runsInWindow: agyRuns,
-                estimatedTokensUsed: agyRuns * 18_000,
-                estimatedTokensCapacity: 1_000_000,
-                windowLabel: "Quota 24 h"
-            ),
-            EngineQuotaEstimate(
-                engine: .codex,
-                runsInWindow: codexRuns,
-                estimatedTokensUsed: codexRuns * 22_000,
-                estimatedTokensCapacity: 150_000,
-                windowLabel: "Session 5 h"
-            ),
-        ]
     }
 }

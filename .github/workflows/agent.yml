@@ -1,4 +1,4 @@
-# Workflow réutilisable : tri, exécution par Claude, Antigravity ou Codex, pull request.
+# Workflow réutilisable : tri, exécution par Claude, Antigravity ou Codex, pull request, captures.
 # Appelé par .github/workflows/agents.yml de chaque projet activé.
 #
 # Sécurité : les moteurs tournent sans jeton GitHub (checkout sans identifiants, GH_TOKEN
@@ -40,6 +40,10 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      branch: ${{ steps.pr.outputs.branch }}
+      captures: ${{ steps.captures.outputs.kind }}
     env:
       ISSUE: ${{ github.event.issue.number }}
       ISSUE_TITLE: ${{ github.event.issue.title }}
@@ -64,11 +68,36 @@ jobs:
         run: |
           mv .atelier "$RUNNER_TEMP/atelier"
           echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
-          echo "ATELIER_BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # Une suite complète la PR encore ouverte de la demande au lieu d'en ouvrir une autre.
+      - name: Chercher la PR à compléter
+        id: reprise
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$ATELIER_DIR/scripts/find-pr.sh" "$ISSUE"'
+
+      - name: Récupérer la branche de la PR
+        if: steps.reprise.outputs.branch != ''
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ steps.reprise.outputs.branch }}
+          persist-credentials: false
+
+      - name: Point de départ
+        env:
+          PR: ${{ steps.reprise.outputs.number }}
+          PR_BRANCH: ${{ steps.reprise.outputs.branch }}
+        run: |
+          {
+            echo "ATELIER_BASE=$(git rev-parse HEAD)"
+            echo "ATELIER_PR=$PR"
+            echo "ATELIER_PR_BRANCH=$PR_BRANCH"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Réglages (défauts ← projet)
         id: config
@@ -171,6 +200,7 @@ jobs:
           gh issue edit "$ISSUE" --remove-label agy,codex || true
 
       - name: Pull request
+        id: pr
         env:
           GH_TOKEN: ${{ github.token }}
           ENGINE: ${{ steps.run.outputs.engine }}
@@ -179,6 +209,11 @@ jobs:
         run: |
           gh auth setup-git
           "$ATELIER_DIR/scripts/open-pr.sh" "$ENGINE" "$ISSUE" "$REASON" /tmp/atelier-config.json
+
+      - name: Captures à faire
+        id: captures
+        if: steps.pr.outputs.pr != ''
+        run: echo "kind=$(git ls-files | node "$ATELIER_DIR/lib/captures.mjs" kind /tmp/atelier-config.json)" >> "$GITHUB_OUTPUT"
 
       - name: Signaler l'échec
         if: failure() || cancelled()
@@ -195,6 +230,7 @@ jobs:
           if [ -n "$ATELIER_WARNING" ]; then
             body="$body"$'\n\n'"> ⚠️ $ATELIER_WARNING"
           fi
+          body="$body"$'\n'"$(node "$ATELIER_DIR/lib/usage.mjs" marker /tmp/agent-usage-*.json || true)"
           gh issue edit "$ISSUE" --add-label "agent:echec" || true
           gh issue comment "$ISSUE" --body "$body" || true
 
@@ -203,3 +239,91 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh issue edit "$ISSUE" --remove-label "agent:en-cours" || true
+
+  # Lance le code du projet : ni clé, ni jeton capable d'écrire. La publication est un job à part.
+  captures:
+    needs: agent
+    if: needs.agent.outputs.captures != ''
+    runs-on: ${{ needs.agent.outputs.captures == 'natif' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Récupérer la branche de la PR
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ needs.agent.outputs.branch }}
+          persist-credentials: false
+
+      - name: Récupérer l'atelier
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.atelier }}
+          ref: main
+          path: .atelier
+          persist-credentials: false
+
+      - name: Ranger l'atelier hors du projet
+        run: |
+          mv .atelier "$RUNNER_TEMP/atelier"
+          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Capturer
+        env:
+          KIND: ${{ needs.agent.outputs.captures }}
+        run: |
+          if [ "$KIND" = natif ]; then
+            "$ATELIER_DIR/scripts/capture-native.sh" "$RUNNER_TEMP/captures"
+          else
+            node "$ATELIER_DIR/lib/captures.mjs" web . "$RUNNER_TEMP/captures"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captures
+          path: ${{ runner.temp }}/captures/*.jpg
+          if-no-files-found: error
+          retention-days: 1
+
+  publier-captures:
+    needs: [agent, captures]
+    if: always() && needs.agent.outputs.captures != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ needs.agent.outputs.pr }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Signaler l'échec des captures
+        if: needs.captures.result != 'success'
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Captures impossibles pour la PR #$PR : le projet n'a pas pu être compilé ou lancé. La PR reste utilisable.
+          Journal : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Récupérer l'atelier
+        if: needs.captures.result == 'success'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.atelier }}
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        if: needs.captures.result == 'success'
+        with:
+          name: captures
+          path: ${{ runner.temp }}/captures
+
+      - name: Publier
+        if: needs.captures.result == 'success'
+        run: |
+          gh auth setup-git
+          scripts/publish-captures.sh "$RUNNER_TEMP/captures" "$PR" "$ISSUE"

@@ -1,0 +1,55 @@
+# Relève l'utilisation restante de Claude et de Codex, à la demande de l'app.
+# L'app lit les lignes « atelier-usage » dans le journal de l'exécution.
+name: Utilisation des IA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: utilisation
+  cancel-in-progress: false
+
+jobs:
+  relever:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Codex (sans consommer de tokens)
+        continue-on-error: true
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: |
+          [ -n "$CODEX_AUTH_JSON" ] || { echo "Codex n'est pas configuré."; exit 0; }
+          npm i -g @openai/codex >/dev/null
+          CODEX_HOME=$(mktemp -d)
+          export CODEX_HOME
+          trap 'rm -rf "$CODEX_HOME"' EXIT
+          umask 077
+          printf '%s' "$CODEX_AUTH_JSON" | base64 -d > "$CODEX_HOME/auth.json"
+          env -u CODEX_AUTH_JSON node lib/codex-limits.mjs
+
+      # Claude ne donne ses pourcentages qu'en réponse à un message : le plus petit possible.
+      # En dernier, pour que ses lignes soient à la fin du journal.
+      - name: Claude
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "Claude n'est pas configuré."; exit 0; }
+          npm i -g @anthropic-ai/claude-code >/dev/null
+          # Limite atteinte : la commande échoue, mais donne quand même les pourcentages.
+          code=0
+          claude -p "ok" --model haiku --max-turns 1 --output-format stream-json --verbose > /tmp/claude-stream.jsonl || code=$?
+          node lib/usage.mjs claude /tmp/claude-stream.jsonl /tmp/usage.json
+          node lib/usage.mjs marker /tmp/usage.json
+          exit "$code"

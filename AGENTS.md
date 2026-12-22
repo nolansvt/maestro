@@ -1,0 +1,154 @@
+# Maestro / Atelier — Document de relais partagé (`AGENTS.md`)
+
+> Fichier de référence commun à **Antigravity**, **Claude Code** (via `@AGENTS.md` dans `CLAUDE.md`) et **Codex**.
+> **Règle de relais** : avant de terminer une session, mets à jour la section **Journal de relais** (date, résumé court, état des tests, points ouverts) pour que le prochain agent puisse reprendre immédiatement.
+
+---
+
+## 1. Vue d'ensemble
+
+- **Dépôt** : `nolansvt/maestro` (privé au 2026-12-22, branche principale `main`).
+- **But** : App iOS native SwiftUI (**Atelier**) permettant d'envoyer des demandes de code depuis un iPhone (voix, texte, capture d'écran), reformulées par Gemini, exécutées sans Mac par **GitHub Actions** via **Antigravity**, **Claude Code** ou **Codex**, puis revues (diff, preview Web/SVG) et mergées directement dans l'app.
+- **Principe coût zéro API payante** :
+  - Claude → abonnement via `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+  - Codex → abonnement ChatGPT via `CODEX_AUTH_JSON` (base64 de `~/.codex/auth.json`).
+  - Antigravity (CI) & assistant → clé Gemini AI Studio palier gratuit (`GEMINI_API_KEY`).
+
+---
+
+## 2. Carte du dépôt
+
+### Backend / GitHub Actions / Node (ESM, zéro dépendance npm)
+- `atelier.config.json` : réglages par défaut (routeur, modèles, repli, `amorce` 5 h, format de branche).
+- `lib/config.mjs` (+ `config.test.mjs`) : fusion récursive défauts + `.atelier.json` par projet.
+- `router/route.mjs`, `router/prompt.mjs` (+ tests) : tri automatique (`agy` / `claude` / choix manuel `codex`) et génération du prompt.
+- `lib/usage.mjs`, `lib/codex-limits.mjs` : utilisation réelle donnée par les CLI (Claude `stream-json`, journal et `app-server` de Codex), cachée dans les commentaires du robot : `<!-- atelier-usage {json} -->`.
+- `lib/captures.mjs` : détecte le type de projet, compile, sert et photographie un site avec Chrome (sans dépendance, Node 22+).
+- `scripts/` :
+  - `find-pr.sh` : PR ouverte d'une demande, pour que « Continuer » la complète.
+  - `capture-native.sh`, `publish-captures.sh` : capture d'une app Xcode ; publication sur la branche orpheline `atelier-captures` et marqueur `<!-- atelier-captures {json} -->`.
+  - `run-claude.sh`, `run-agy.sh`, `run-codex.sh` : exécution isolée de chaque moteur (sans jeton GitHub).
+  - `open-pr.sh` : complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
+  - `activate.sh` : active Atelier sur un dépôt cible (workflow, `AGENTS.md`, `CLAUDE.md`, secrets, labels, autorisation PR).
+  - `amorce-due.mjs` (+ `amorce-due.test.mjs`) : vérifie en heure locale (`Europe/Paris`, été/hiver) si l'amorce 5 h avant l'heure de pointe est due.
+- `.github/workflows/` :
+  - `agent.yml` : workflow réutilisable (`workflow_call`) : job `agent`, puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
+  - `utilisation.yml` : relevé d'utilisation à la demande de l'app (`workflow_dispatch`).
+  - `activer-projet.yml` : activation d'un projet depuis l'app (`workflow_dispatch`).
+  - `amorce.yml` : cron toutes les 30 min + `workflow_dispatch` pour amorcer la fenêtre glissante de 5 h Claude (`claude -p "ok" --model haiku --max-turns 1`).
+  - `ci.yml` : tests Node, `shellcheck`, `actionlint`.
+- `templates/` : modèles copiés dans les projets activés (`agents-caller.yml`, `AGENTS.md`, `CLAUDE.md`).
+
+### App iOS (Swift 6, iOS 18+, SwiftUI, zéro dépendance SPM externe)
+- `ios/AtelierCore/` : package Swift testé (`swift test`).
+  - `GitHubClient.swift` : API REST GitHub (repos, activation, issues, PRs, commits, activité complète, détail/fichiers/merge/fermeture PR, runs/jobs/logs Actions, upload pièces jointes, lecture/écriture `AGENTS.md`, `setActionSecret`, `triggerAmorce`, détection de type de projet & preview Web/SVG).
+  - `Assistant.swift` : assistant Gemini (reformulation, questions, `testConnection`).
+  - `SealedBox.swift` : chiffrement NaCl `crypto_box_seal` (X25519 + Blake2b-24 + XSalsa20-Poly1305) en Swift pur pour pousser les secrets GitHub Actions depuis l'iPhone.
+  - `AmorceConfig.swift` : calcul `heurePointe − 5 h` et sérialisation `atelier.config.json`.
+  - `Usage.swift` : relevés réels d'utilisation par moteur (limites, tokens consommés, relevé à la demande).
+  - `QuotaEstimator.swift` : compte à rebours de la fenêtre 5 h (relevé Claude, sinon planning d'amorce).
+  - `SuiviEnrichi.swift` : fin des demandes entre deux passages (`RequestSnapshot`), détail d'un commit, texte visible des commentaires.
+  - `ProjectPreview.swift`, `WebAssets.swift` : aperçu du projet sans commit ni PR (site en ligne, page statique avec fichiers intégrés, captures ou icône du dépôt).
+  - `ConfigCore.swift`, `JSONValue.swift`, `Modeles.swift`, `MoteursForm.swift`, `HTTP.swift`.
+- `ios/Atelier/` : vues SwiftUI (mode sombre par défaut, palette ardoise `#0B0F17` + accent Indigo).
+  - `AppModel.swift`, `AtelierApp.swift`, `Theme.swift`, `Components.swift`, `Keychain.swift`, `DemoServer.swift`.
+  - `AppModel+Suivi.swift` : utilisation, vérification en fond (`BGAppRefreshTask`), notifications.
+  - `EnvoyerDemandeIntent.swift` : Siri, Raccourcis et bouton Action.
+  - `CommitDetailView.swift`, `FichiersModifies.swift` (diff partagé PR/commit), `SuiteView.swift` (« Continuer »).
+  - `ProjetsView.swift` (recherche, projets épinglés, activation).
+  - `DemandeView.swift` (3 étapes, dictée vocale `SpeechRecognizer.swift`, pièces jointes photo, modèles rapides personnalisables).
+  - `SuiviView.swift` (carte repliée `ApercuProjetCard.swift`, onglets Demandes / Activité Git hors-app, runs actifs + annulation, `FenetreQuotaCard.swift`, `LocalNotifier.swift`, `LiveActivityManager.swift`).
+  - `DemandeDetailView.swift` (revue PR, diff coloré, `PreviewCardView.swift` Web/SVG `WKWebView`, diagnostic & logs d'échec, merge/fermeture PR).
+  - `ReglagesView.swift` (4 clés Keychain, test connexion, sync GitHub Secrets, apparence, notifications, `MoteursView`), `AmorceView.swift`, `AgentsMdView.swift`.
+- `ios/AtelierWidget/` & `ios/Shared/` : extension WidgetKit (widgets *Small*/*Medium*) + Live Activity (Dynamic Island & écran verrouillé).
+- `ios/project.yml` : spécification XcodeGen.
+
+---
+
+## 3. Commandes utiles
+
+```bash
+# Tests Node (53 tests)
+npm test
+
+# Vérification syntaxe scripts shell
+bash -n scripts/*.sh
+
+# Tests Swift AtelierCore (98 tests)
+swift test --package-path ios/AtelierCore
+
+# Régénérer le projet Xcode depuis project.yml (voir piège XcodeGen ci-dessous !)
+xcodegen generate --spec ios/project.yml
+
+# Build simulateur iOS
+xcodebuild -project ios/Atelier.xcodeproj -scheme Atelier \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -derivedDataPath ios/DerivedData build
+
+# Installer et lancer en mode démo sur le simulateur booté
+xcrun simctl install booted ios/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app
+xcrun simctl launch booted com.nolansvt.atelier -demo
+
+# Ouvrir le simulateur (Xcode 27 utilise DeviceHub.app)
+open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
+```
+
+---
+
+## 4. Pièges connus & règles strictes
+
+1. **Bug XcodeGen + Xcode 27 (`Missing package product 'AtelierCore'`)** :
+   - Après `xcodegen generate --spec ios/project.yml`, `XCSwiftPackageProductDependency` dans `ios/Atelier.xcodeproj/project.pbxproj` omet la ligne `package = <ID> /* XCLocalSwiftPackageReference "AtelierCore" */;`.
+   - `xcodebuild` passe mais l'IDE Xcode échoue. Toujours remettre cette ligne dans `project.pbxproj` après chaque régénération `xcodegen` !
+   - La régénération efface aussi `DEVELOPMENT_TEAM` (signature), et `ios/Atelier.xcodeproj` est ignoré par Git : en faire une copie avant.
+2. **Simulateur sous Xcode 27** :
+   - `Simulator.app` n'existe plus à l'ancien chemin ; utiliser `/Applications/Xcode.app/Contents/Applications/DeviceHub.app`.
+3. **Sécurité & Git** :
+   - Aucune clé ou jeton dans les fichiers commités ou les logs.
+   - Jamais de push direct sur `main` par un agent automatisé (toujours branche `agent/…` + PR).
+   - `.claude/`, `.superpowers/`, `.DS_Store`, `ios/DerivedData/`, `ios/AtelierCore/.build/` sont dans `.gitignore`.
+4. **Permissions GitHub** :
+   - Jeton du téléphone (fine-grained, *All repositories*) : `Actions`, `Contents`, `Issues`, `Pull requests`, `Secrets` en **Read and write** ; `Metadata` en **Read-only**.
+   - Secret `ATELIER_GH_TOKEN` sur `nolansvt/maestro` : doit avoir `Workflows`, `Contents`, `Issues`, `Secrets`, `Administration` en **Read and write**.
+   - Sur chaque dépôt activé : vérifier que *« Allow GitHub Actions to create and approve pull requests »* est coché dans *Settings → Actions → General*.
+5. **Langue & style** :
+   - Tout texte visible par l'utilisateur (UI, erreurs, commentaires GitHub, docs) est en **français**.
+   - Swift 6 strict concurrency activé ; privilégier zéro dépendance externe.
+
+---
+
+## 5. Journal de relais
+
+### 2026-12-17 — Antigravity
+- **Fait & poussé sur `origin/main` (`8474f1a`)** :
+  - Refonte complète du design iOS (mode sombre par défaut, palette ardoise + indigo, sélecteur de projet global).
+  - Revue de PR dans l'app (`DemandeDetailView`), diff coloré, merge (`squash`/`merge`/`rebase`) & fermeture, et **Preview intelligente** Web/SVG via `WKWebView` (`PreviewCardView`).
+  - Suivi enrichi : activité Git hors-app (commits + PRs externes), runs GitHub Actions live + annulation, diagnostic & logs d'échec, notifications locales, carte **Fenêtre 5 h & tokens estimés**.
+  - Saisie rapide : dictée vocale (`fr-FR`), pièces jointes photo uploadées sur GitHub, modèles de demandes personnalisables, favoris épinglés.
+  - **Amorce fenêtre 5 h** (`amorce.yml`, `scripts/amorce-due.mjs`, `AmorceConfig`, `AmorceView`) : reset pile à l'heure de pointe (amorce 5 h avant).
+  - Clés GitHub / Gemini / Claude / Codex dans le Keychain + **Synchronisation vers GitHub Secrets** (chiffrement NaCl `SealedBox.swift` en Swift pur) + test de connexion + éditeur `AGENTS.md`.
+  - Extension **WidgetKit** (`AtelierWidget`) + **Live Activity** Dynamic Island.
+- **Validé en conditions réelles** :
+  - CI verte sur `main` ; `37/37` tests Node, `62/62` tests Swift.
+  - Synchro des secrets depuis l'iPhone validée sur `nolansvt/maestro` ; premier projet réel (`nolansvt/boringnotch`) activé avec succès.
+- **Reste / Prochaines pistes** :
+  - Finaliser un test bout-en-bout complet sur `nolansvt/boringnotch` (créer une issue depuis l'iPhone → vérifier le run → revue + merge de la PR) après avoir coché *Allow GitHub Actions to create and approve pull requests* dans les réglages de `boringnotch`.
+  - Bonus éventuel : Raccourcis Siri / App Intents (Action Button) ou auto-patch `postGenCommand` dans `ios/project.yml` pour le bug XcodeGen.
+
+### 2026-12-21 — Antigravity
+- Création de ce fichier de relais partagé (`AGENTS.md`) et de `CLAUDE.md` (`@AGENTS.md`) à la racine du dépôt `maestro`.
+
+### 2026-12-21 — Claude Code
+- **Fait** : carte « Aperçu du projet » en haut du Suivi, repliée par défaut, avec une pastille par PR ouverte. Conception : `docs/superpowers/specs/2026-12-21-apercu-projet-design.md`.
+- L'aperçu d'une PR (aussi dans `DemandeDetailView`) lit maintenant la page complète sur sa branche, même si la PR ne change que le CSS ou le JS.
+- `localStorage` fonctionne dans les aperçus HTML (`WebPreviewView` donne une origine à la page).
+- **Tests** : `83/83` Swift, `37/37` Node, build simulateur OK. Logique essayée en lecture seule sur de vrais dépôts (todolist, typesong, boringnotch, cutepets…).
+- **Reste** : vérifier la carte à l'écran (simulateur `-demo` ou iPhone), accès au simulateur non accordé pendant la session. Projets React/Vite sans site en ligne : pas de rendu.
+
+### 2026-12-21 (soir) — Claude Code
+- **Fait** : captures automatiques des PR, « Continuer » sur la même PR, notifications app fermée, commits lisibles dans l'app, Siri / bouton Action, utilisation réelle des IA (l'ancienne estimation ne reconnaissait aucune exécution réelle).
+- **Tests** : `53/53` Node, `98/98` Swift, build simulateur OK. Écrans vus en `-demo` sur iPhone 17 : aperçu, captures, utilisation, commit, « Continuer ». Capture web essayée en local avec Chrome.
+- **Pas encore essayé en réel** : tout ce qui tourne sur GitHub Actions (rien ne marche avant d'être sur `main`), surtout `capture-native.sh` (désactivé par défaut) et `codex-limits.mjs` ; Siri et le réveil en fond, à essayer sur un iPhone.
+- **À savoir** : sur un dépôt public, les pourcentages d'utilisation sont lisibles dans le source des commentaires et les journaux.
+- **Bloquant, à décider** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
+- **Sécurité, à traiter à part** : dans le job `agent`, le moteur et l'étape « Pull request » (qui a le jeton GitHub) partagent la même machine. Un moteur manipulé pourrait laisser un hook Git ou modifier `$RUNNER_TEMP/atelier`. Remède : publier depuis un job séparé, comme pour les captures.
