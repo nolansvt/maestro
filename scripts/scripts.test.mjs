@@ -334,6 +334,19 @@ test('import-result : la raison d\'un repli est écrite par l\'atelier', () => {
   assert.match(panne.output(), /reason=raison \(repli : Antigravity a échoué\)/);
 });
 
+test('import-result : quota gratuit de Gemini épuisé → la raison le dit', () => {
+  const usage = { 'agent-usage-agy.json': '{"moteur":"agy","fenetres":[],"epuise":true}' };
+  const repli = resultat({ moteur: 'claude', code: 0, premierCode: 3 }, usage);
+  repli.lire(['agy', 'raison']);
+  assert.match(repli.output(), /reason=raison \(repli : quota gratuit de Gemini épuisé\)/);
+  const seul = resultat({ moteur: 'agy', code: 3, premierCode: 3 }, usage);
+  seul.lire(['agy', 'raison'], { AGENT_RESULT: 'failure' });
+  assert.match(seul.echec(), /^Quota gratuit de Gemini épuisé/);
+  const illisible = resultat({ moteur: 'claude', code: 0, premierCode: 3 }, { 'agent-usage-agy.json': 'pas du json' });
+  illisible.lire(['agy', 'raison']);
+  assert.match(illisible.output(), /repli : Antigravity a échoué/);
+});
+
 test('import-result : échec du moteur → message clair, rien à publier, utilisation gardée', () => {
   for (const [donnees, prevu, message] of [
     [{ moteur: 'claude', code: 1, premierCode: 1 }, 'claude', /^Claude a échoué \(code 1\)\.$/m],
