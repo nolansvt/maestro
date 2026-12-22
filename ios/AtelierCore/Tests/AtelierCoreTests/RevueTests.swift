@@ -56,9 +56,9 @@ struct RevueTests {
     }
 
     @Test func nomDeDepotAtelierFiltre() async throws {
-        let t = FakeTransport.always(204, nil)
+        let t = FakeTransport([("^/user$", 200, ["login": "moi"]), ("runs$", 200, ["workflow_runs": []]), ("dispatches$", 204, nil)])
         try await GitHubClient(token: "t", transport: t, atelierRepo: "x/../../user#").activate("moi/p")
-        #expect(t.requests[0].url!.path == "/repos/moi/maestro/actions/workflows/activer-projet.yml/dispatches")
+        #expect(t.requests.last!.url!.path == "/repos/moi/maestro/actions/workflows/activer-projet.yml/dispatches")
     }
 
     @Test func surchargeIllisibleRendueAvecSha() async throws {

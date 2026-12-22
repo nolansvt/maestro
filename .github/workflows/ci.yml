@@ -24,7 +24,7 @@ jobs:
   swift:
     # Gratuit sur un dépôt public ; sauté tant que le dépôt est privé (minutes macOS ×10).
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Tests Swift

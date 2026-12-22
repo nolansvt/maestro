@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import MaestroSSH
 import Observation
 import OSLog
 import SwiftUI
@@ -110,6 +111,8 @@ struct Brouillon {
     var imageJointe: Data?
 }
 
+enum Activation { case enCours, erreur(Error) }
+
 @Observable @MainActor
 final class AppModel {
     var onglet: Onglet
@@ -122,6 +125,24 @@ final class AppModel {
     static let cleProjets = "projetsActifs"
     /// Derniers relevés d'utilisation des moteurs.
     var releves: [UsageReading] = []
+    var releveEnCours = false
+    /// Dernier relevé lancé, réussi ou non : un échec n'est pas retenté avant le délai choisi.
+    var dernierReleveLance: Date?
+    /// Minutes entre deux relevés automatiques, app ouverte ; 0 : jamais.
+    var frequenceReleve: Int { didSet { defaults.set(frequenceReleve, forKey: "frequenceReleve") } }
+    /// Activations en cours ou en échec, par projet.
+    var activations: [String: Activation] = [:]
+    /// Adresse du site de chaque projet, donnée à la main.
+    var sites: [String: String] { didSet { defaults.set(sites, forKey: "sites") } }
+    var serveurs: [SSHServer] {
+        didSet { if let data = try? JSONEncoder().encode(serveurs) { defaults.set(data, forKey: "serveurs") } }
+    }
+    /// Commandes de serveur de chaque projet.
+    var commandes: [String: ProjectCommands] {
+        didSet { if let data = try? JSONEncoder().encode(commandes) { defaults.set(data, forKey: "commandes") } }
+    }
+    /// En démo, les secrets des serveurs restent en mémoire.
+    private var secretsDemo: [String: String] = [:]
     /// Une première lecture a eu lieu : la suivante attend la fin d'une exécution.
     var utilisationLue = false
     /// Dernier état connu des demandes de chaque projet, gardé pour les vérifications en fond.
@@ -143,6 +164,8 @@ final class AppModel {
     private(set) var geminiKey: String
     private(set) var claudeToken: String
     private(set) var codexAuth: String
+    /// Sujet ntfy des notifications immédiates ; vide : désactivées.
+    private(set) var sujetNtfy: String
     var atelierRepo: String { didSet { defaults.set(atelierRepo, forKey: "atelierRepo"); renouvelerClient() } }
     var modeAssistant: ModeAssistant { didSet { defaults.set(modeAssistant.rawValue, forKey: "modeAssistant") } }
     var modele: String { didSet { defaults.set(modele, forKey: "modele") } }
@@ -175,6 +198,7 @@ final class AppModel {
         geminiKey = demo ? "demo" : Keychain.get("gemini")
         claudeToken = demo ? "demo" : Keychain.get("claude")
         codexAuth = demo ? "demo" : Keychain.get("codex")
+        sujetNtfy = demo ? "" : Keychain.get("ntfy")
         atelierRepo = defaults.string(forKey: "atelierRepo") ?? "maestro"
         modeAssistant = ModeAssistant(rawValue: defaults.string(forKey: "modeAssistant") ?? "") ?? .reformuler
         modele = defaults.string(forKey: "modele") ?? Assistant.defaultModel
@@ -184,6 +208,10 @@ final class AppModel {
         notificationsActives = defaults.bool(forKey: "notificationsActives")
         let savedFavs = defaults.stringArray(forKey: "favoris") ?? (demo ? ["nolansvt/site-perso"] : [])
         favoris = Set(savedFavs)
+        frequenceReleve = defaults.object(forKey: "frequenceReleve") as? Int ?? 30
+        sites = defaults.dictionary(forKey: "sites") as? [String: String] ?? [:]
+        serveurs = defaults.data(forKey: "serveurs").flatMap { try? JSONDecoder().decode([SSHServer].self, from: $0) } ?? []
+        commandes = defaults.data(forKey: "commandes").flatMap { try? JSONDecoder().decode([String: ProjectCommands].self, from: $0) } ?? [:]
         if let raw = defaults.data(forKey: "modelesDemande"),
            let decoded = try? JSONDecoder().decode([ModeleDemande].self, from: raw), !decoded.isEmpty {
             modelesDemande = decoded
@@ -250,6 +278,44 @@ final class AppModel {
         if !demo { Keychain.set(codexAuth, for: "codex") }
     }
 
+    // MARK: Notifications immédiates
+
+    private func depotsNtfy() async throws -> [String] {
+        repos = try await github.listRepos()
+        // Le dépôt Maestro garde le sujet pour les projets activés plus tard.
+        return ["\(try await github.me())/\(atelierRepo)"] + repos.filter(\.active).map(\.fullName)
+    }
+
+    /// Donne le sujet à tous les projets, ou à aucun.
+    func activerNtfy() async throws {
+        let sujet = Ntfy.newTopic()
+        var faits: [String] = []
+        do {
+            for depot in try await depotsNtfy() where !faits.contains(depot) {
+                try await github.setActionSecret(depot, name: Ntfy.secretName, value: sujet)
+                faits.append(depot)
+            }
+        } catch {
+            for depot in faits { try? await github.deleteActionSecret(depot, name: Ntfy.secretName) }
+            throw error
+        }
+        garderSujet(sujet)
+        // Sinon chaque fin de demande sonnerait deux fois.
+        notificationsActives = false
+    }
+
+    func couperNtfy() async throws {
+        for depot in try await depotsNtfy() { try await github.deleteActionSecret(depot, name: Ntfy.secretName) }
+        garderSujet("")
+    }
+
+    private func garderSujet(_ sujet: String) {
+        sujetNtfy = sujet
+        if !demo { Keychain.set(sujet, for: "ntfy") }
+    }
+
+    func essayerNtfy() async throws { try await Ntfy(transport: transport).sendTest(topic: sujetNtfy) }
+
     var hasToken: Bool { !githubToken.isEmpty }
     var hasGeminiKey: Bool { !geminiKey.isEmpty }
     var hasClaudeToken: Bool { !claudeToken.isEmpty }
@@ -259,6 +325,43 @@ final class AppModel {
         github = GitHubClient(token: githubToken, transport: transport, atelierRepo: atelierRepo)
     }
     var assistant: Assistant { Assistant(apiKey: geminiKey, model: modele, transport: transport) }
+
+    // MARK: Serveurs
+
+    /// Mot de passe d'un serveur, ou clé privée de l'iPhone.
+    private func secret(_ compte: String) -> String { demo ? secretsDemo[compte] ?? "" : Keychain.get(compte) }
+    private func garder(_ valeur: String, _ compte: String) {
+        if demo { secretsDemo[compte] = valeur } else { Keychain.set(valeur, for: compte) }
+    }
+
+    /// Serveur choisi pour les commandes d'un projet, s'il existe encore.
+    func serveurCommandes(_ projet: String) -> SSHServer? {
+        commandes[projet]?.server.flatMap { id in serveurs.first { $0.id == id } }
+    }
+
+    func motDePasse(_ serveur: SSHServer) -> String { secret("ssh.\(serveur.id)") }
+
+    func enregistrer(_ serveur: SSHServer, motDePasse: String) {
+        garder(serveur.method == .password ? motDePasse : "", "ssh.\(serveur.id)")
+        if serveurs.contains(where: { $0.id == serveur.id }) {
+            serveurs = serveurs.map { $0.id == serveur.id ? serveur : $0 }
+        } else {
+            serveurs = serveurs + [serveur]
+        }
+    }
+
+    func supprimer(_ serveur: SSHServer) {
+        garder("", "ssh.\(serveur.id)")
+        serveurs = serveurs.filter { $0.id != serveur.id }
+    }
+
+    /// Clé SSH de cet iPhone, créée au premier besoin et commune à tous les serveurs.
+    func cleSSH() -> SSHKey {
+        if let cle = SSHKey(stored: secret("ssh.cle")) { return cle }
+        let nouvelle = SSHKey()
+        garder(nouvelle.stored, "ssh.cle")
+        return nouvelle
+    }
 
     func annoncer(_ texte: String) {
         annonce = texte

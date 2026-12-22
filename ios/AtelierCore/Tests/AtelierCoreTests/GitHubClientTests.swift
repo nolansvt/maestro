@@ -36,11 +36,13 @@ struct GitHubClientTests {
     }
 
     @Test func activate() async throws {
-        let t = FakeTransport.always(204, nil)
-        try await GitHubClient(token: "t", transport: t, atelierRepo: "maestro").activate("moi/projet")
-        #expect(t.requests[0].url!.path == "/repos/moi/maestro/actions/workflows/activer-projet.yml/dispatches")
-        #expect(t.jsonBody()["ref"] as? String == "main")
-        #expect((t.jsonBody()["inputs"] as? [String: String])?["repo"] == "moi/projet")
+        let t = FakeTransport([("^/user$", 200, ["login": "moi"]), ("runs$", 200, ["workflow_runs": [["id": 8, "name": "x", "status": "completed"]]]), ("dispatches$", 204, nil)])
+        let precedente = try await GitHubClient(token: "t", transport: t, atelierRepo: "maestro").activate("moi/projet")
+        #expect(precedente == 8)
+        let envoi = try #require(t.requests.indices.last)
+        #expect(t.requests[envoi].url!.path == "/repos/moi/maestro/actions/workflows/activer-projet.yml/dispatches")
+        #expect(t.jsonBody(envoi)["ref"] as? String == "main")
+        #expect((t.jsonBody(envoi)["inputs"] as? [String: String])?["repo"] == "moi/projet")
     }
 
     @Test func etats() async throws {

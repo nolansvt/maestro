@@ -5,7 +5,7 @@ import Foundation
 /// « Envoyer une demande » pour Siri, Raccourcis et le bouton Action, sans ouvrir l'app.
 struct EnvoyerDemandeIntent: AppIntent {
     static let title: LocalizedStringResource = "Envoyer une demande"
-    static let description = IntentDescription("Dicte une demande : Atelier la met en forme et l'envoie à ton IA.")
+    static let description = IntentDescription("Dicte une demande : Maestro la met en forme et l'envoie à ton IA.")
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
@@ -47,8 +47,8 @@ enum ErreurSiri: Error, CustomLocalizedStringResourceConvertible {
     case sansJeton, sansProjet
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .sansJeton: "Ajoute d'abord ton jeton GitHub dans les réglages d'Atelier."
-        case .sansProjet: "Choisis d'abord un projet dans Atelier."
+        case .sansJeton: "Ajoute d'abord ton jeton GitHub dans les réglages de Maestro."
+        case .sansProjet: "Choisis d'abord un projet dans Maestro."
         }
     }
 }

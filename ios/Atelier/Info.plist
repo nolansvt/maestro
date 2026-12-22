@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>fr</string>
 	<key>CFBundleDisplayName</key>
-	<string>Atelier</string>
+	<string>Maestro</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -26,10 +26,12 @@
 	<string>1</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Maestro vérifie que c'est bien toi avant d'accéder à tes serveurs.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Atelier utilise le micro pour dicter tes demandes à la voix.</string>
+	<string>Maestro utilise le micro pour dicter tes demandes à la voix.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Atelier transcrit ta voix en texte pour rédiger tes demandes.</string>
+	<string>Maestro transcrit ta voix en texte pour rédiger tes demandes.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

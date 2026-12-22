@@ -128,7 +128,7 @@ struct PreviewCardView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "iphone.gen3")
                         .foregroundStyle(Theme.action)
-                    Text("Projet Swift / iOS : active les captures automatiques dans Réglages › Moteurs pour voir l'écran ici.")
+                    Text("Projet Swift / iOS : active ses captures dans Réglages › Tri, relais et captures pour voir l'écran ici.")
                         .font(.caption)
                         .foregroundStyle(Theme.texteDiscret)
                 }
@@ -236,12 +236,14 @@ struct WebPreviewView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        // Les pages de tous les dépôts partagent la même origine : rien ne doit passer d'un aperçu à l'autre.
-        config.websiteDataStore = .nonPersistent()
+        // Un vrai site garde sa session, pour ne pas s'y reconnecter à chaque fois. Les pages des dépôts partagent
+        // la même origine : rien ne doit passer d'un aperçu à l'autre.
+        if case .html = source { config.websiteDataStore = .nonPersistent() }
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.bounces = true
+        webView.navigationDelegate = context.coordinator
         return webView
     }
 
@@ -258,7 +260,17 @@ struct WebPreviewView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var lastSource: Source?
+
+        /// Sans ceci, un site arrêté ou une adresse fausse laisse un cadre vide.
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard (error as NSError).code != NSURLErrorCancelled else { return }
+            let message = error.localizedDescription.replacingOccurrences(of: "<", with: "&lt;")
+            webView.loadHTMLString("""
+            <meta name="viewport" content="width=device-width"><style>:root{color-scheme:light dark}
+            body{font:15px/1.5 -apple-system;padding:28px;text-align:center;color:GrayText}</style><b>Site injoignable</b><p>\(message)</p>
+            """, baseURL: nil)
+        }
     }
 }

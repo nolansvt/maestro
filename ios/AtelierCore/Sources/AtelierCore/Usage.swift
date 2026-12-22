@@ -15,10 +15,10 @@ public struct UsageWindow: Equatable, Sendable, Identifiable {
         minutes >= 1440 ? "\(minutes / 1440) jour\(minutes >= 2880 ? "s" : "")" : "\(max(1, minutes / 60)) h"
     }
 
-    /// Une fois la limite renouvelée, tout est de nouveau disponible.
-    public func remainingPercent(at now: Date) -> Int {
-        if let resetsAt, resetsAt <= now { return 100 }
-        return max(0, min(100, 100 - usedPercent))
+    /// Une fois la limite renouvelée, le compteur repart de zéro.
+    public func usedPercent(at now: Date) -> Int {
+        if let resetsAt, resetsAt <= now { return 0 }
+        return max(0, min(100, usedPercent))
     }
 }
 

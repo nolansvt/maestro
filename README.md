@@ -1,4 +1,4 @@
-# Atelier
+# Maestro
 
 Une app iPhone (SwiftUI) qui confie du travail à **Claude Code**, **Antigravity** ou **Codex** sur n'importe lequel de tes dépôts GitHub, Mac éteint. Tu écris ta demande, l'assistant (Gemini) la met au propre en issue, puis GitHub Actions la fait réaliser et ouvre une pull request.
 
@@ -30,7 +30,7 @@ Crée une clé gratuite sur [aistudio.google.com](https://aistudio.google.com/ap
 
 Crée deux jetons *fine-grained* sur [github.com/settings/personal-access-tokens](https://github.com/settings/personal-access-tokens/new), tous deux avec **Repository access** : *All repositories*. Ils n'ont pas les mêmes droits, pour que le jeton gardé sur le téléphone ne puisse ni lire ni poser de secrets.
 
-| | Jeton du téléphone | Jeton de l'atelier (`ATELIER_GH_TOKEN`) |
+| | Jeton du téléphone | Jeton de Maestro (`ATELIER_GH_TOKEN`) |
 |---|---|---|
 | Sert à | lister les dépôts, créer les issues, suivre les PR, modifier les réglages, lancer l'activation | activer un projet : workflow, secrets, labels |
 | Lecture et écriture | Contents, Issues, Actions | Contents, Issues, Secrets, Workflows, Administration |
@@ -46,7 +46,7 @@ Dans Settings › Secrets and variables › Actions de ce dépôt, ajoute :
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | le jeton de l'étape 1 |
 | `GEMINI_API_KEY` | la clé de l'étape 2 |
-| `ATELIER_GH_TOKEN` | le jeton de l'atelier (étape 3) |
+| `ATELIER_GH_TOKEN` | le jeton de Maestro (étape 3) |
 | `CODEX_AUTH_JSON` | facultatif, pour Codex : voir ci-dessous |
 
 L'activation recopie `CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY` et, s'il existe, `CODEX_AUTH_JSON` dans chaque projet activé.
@@ -83,12 +83,16 @@ Avec un identifiant Apple gratuit, l'app cesse de s'ouvrir au bout de 7 jours : 
 
 ### 6. Réglages de l'app
 
-Au premier lancement, l'app s'ouvre sur Réglages : colle le jeton du téléphone (étape 3) et la clé Gemini (étape 2). Ils sont rangés dans le trousseau de l'iPhone, jamais dans un fichier ni sur GitHub. Si ce dépôt ne s'appelle pas `maestro`, indique son nom dans Réglages › Avancé.
+Au premier lancement, l'app s'ouvre sur Réglages : colle le jeton du téléphone (étape 3) et la clé Gemini (étape 2). Ils sont rangés dans le trousseau de l'iPhone, jamais dans un fichier ni sur GitHub. Si ce dépôt ne s'appelle pas `maestro`, indique son nom dans Réglages › Comptes et clés.
+
+L'app s'appelait Atelier : son identifiant, la cible Xcode et les fichiers `atelier.config.json` et `.atelier.json` gardent ce nom, pour ne perdre ni tes données ni les projets déjà activés.
+
+À la première ouverture dans Xcode, accepte le module de compilation de SwiftTerm (« Trust & Enable »).
 
 ## Utilisation
 
-1. **Projets** : touche **Activer** sur un dépôt. L'activation (une à deux minutes) ajoute `.github/workflows/agents.yml`, `AGENTS.md`, `@AGENTS.md` dans `CLAUDE.md`, les clés et les labels `claude`, `agy`, `codex`, `agent:en-cours`, `agent:echec`. La relancer ne crée ni commit ni doublon.
-2. **Demande** : écris librement. L'assistant reformule ta demande, ou te pose quelques questions (Réglages › Assistant de rédaction). Tu peux aussi rédiger sans lui. Choisis le moteur, puis **Envoyer** : l'app crée l'issue.
+1. **Projets** : touche **Activer** sur un dépôt. L'activation (environ une minute, puis le projet passe seul dans les projets actifs) ajoute `.github/workflows/agents.yml`, `AGENTS.md`, `@AGENTS.md` dans `CLAUDE.md`, les clés et les labels `claude`, `agy`, `codex`, `agent:en-cours`, `agent:echec`. La relancer ne crée ni commit ni doublon.
+2. **Demande** : écris librement. L'assistant reformule ta demande, ou te pose quelques questions (Réglages › Rédaction des demandes). Tu peux aussi rédiger sans lui. Choisis le moteur, puis **Envoyer** : l'app crée l'issue.
 3. **Suivi** : l'état de chaque demande (en attente, en cours, PR prête, échec), le moteur, le lien vers la PR. **Continuer** ajoute un commentaire `/agent …` qui relance un agent et ouvre une nouvelle PR.
 
 Seuls tes propres commentaires, sur tes propres issues, déclenchent un agent ; le Suivi ne montre que tes issues. Un agent ne peut pas pousser sur `main` : il travaille sans aucun jeton GitHub, et c'est le workflow qui publie ensuite son travail sur une branche `agent/<issue>-<moteur>-<run>` avec une PR « Closes #N ». Chaque moteur ne reçoit que sa propre clé.
@@ -100,7 +104,7 @@ Dans le texte d'une demande, `#claude`, `#agy` ou `#codex` impose le moteur.
 - **Par défaut** : `atelier.config.json` dans ce dépôt, valable pour tous les projets.
 - **Ce projet** : `.atelier.json` à la racine du projet. Il ne contient que les valeurs qui diffèrent des défauts.
 
-Les deux se modifient dans l'app (Réglages › Moteurs › Par défaut / Ce projet). Un `.atelier.json` illisible n'empêche pas le travail : les réglages par défaut s'appliquent et un avertissement apparaît dans le commentaire de l'issue.
+Les deux se modifient dans l'app : les modèles communs en haut de Réglages, ceux d'un projet en touchant son nom juste en dessous. Un changement de modèle est enregistré aussitôt. Un `.atelier.json` illisible n'empêche pas le travail : les réglages par défaut s'appliquent et un avertissement apparaît dans le commentaire de l'issue.
 
 | Réglage | Rôle | Défaut |
 |---|---|---|
@@ -120,6 +124,14 @@ Les modèles se choisissent dans un menu ; « Autre… » permet de saisir un id
 
 Le score du tri : +3 par mot de grosse tâche, −2 par mot de petite tâche, +1 tous les 400 caractères, +2 si la demande cite plus de 3 fichiers. La raison du choix est écrite dans le commentaire de l'issue.
 
+## Aperçu, utilisation et serveurs
+
+- **Aperçu** (Suivi) : le site en ligne, une page statique ou des captures du dépôt. Pour un site qui tourne sur un serveur, donne son adresse en https sous l'aperçu ou dans les réglages du projet ; tu peux t'y connecter, la session est gardée. Une app native sans capture montre le site du dépôt `<projet>-site` s'il existe.
+- **Utilisation des IA** : la part utilisée de chaque limite, relevée toutes les 30 minutes tant que l'app est ouverte (Réglages › Relevé automatique). Chaque relevé envoie un tout petit message à Claude, ce qui démarre sa fenêtre de 5 h si aucune n'est en cours.
+- **Serveurs (VPS)** : un terminal SSH avec des raccourcis de commandes, par mot de passe ou avec la clé de l'iPhone. Mots de passe et clé restent dans le trousseau de l'iPhone. L'identité du serveur est à confirmer à la première connexion, puis vérifiée à chaque fois. Face ID (ou le code de l'iPhone) est demandé avant chaque accès.
+- **Commandes par projet** (Réglages → le projet → *Commandes sur le VPS*) : choisis le serveur, le dossier et les commandes, par exemple la mise à jour du site. *Proposer d'après le dépôt* reprend la section « Mise à jour » de `deploy/README.md` ou du `README.md`. Elles se lancent depuis le Suivi ou juste après un merge, après confirmation ; la première erreur arrête tout et le résultat s'affiche. Garde l'app ouverte jusqu'à la fin : une connexion coupée interrompt la commande.
+- **Notifications immédiates** (Réglages → *Notifications immédiates*) : GitHub prévient l'iPhone dès la fin d'une demande, par l'app gratuite [ntfy](https://ntfy.sh). Active l'option, installe ntfy, colle ton sujet, puis envoie un essai. Le message ne contient que le projet, le numéro de la demande et l'IA. Le sujet est gardé dans le secret `NTFY_TOPIC` de chaque projet.
+
 ## Notes partagées entre moteurs
 
 Chaque projet activé a un `AGENTS.md`. Les agents le lisent avant de commencer (conventions du projet) et y ajoutent une ligne au « Journal » après chaque intervention. C'est ce qui relie Claude, Antigravity et Codex d'une demande à l'autre.
@@ -135,7 +147,7 @@ Chaque projet activé a un `AGENTS.md`. Les agents le lisent avant de commencer 
 ## Développement
 
 ```bash
-npm test                                  # tri, prompt, fusion des réglages (Node 20+)
+npm test                                  # tri, prompt, fusion des réglages (Node 22+)
 cd ios/AtelierCore && swift test          # cœur de l'app : client GitHub, assistant, réglages
 ```
 
@@ -149,5 +161,5 @@ Pour essayer l'app sans compte, active l'argument `-demo` du schéma (Product �
 | `scripts/` | Exécution de Claude, d'Antigravity et de Codex, PR, activation |
 | `templates/` | Fichiers installés dans chaque projet |
 | `ios/Atelier/` | L'app SwiftUI (écrans, thème, trousseau, mode démo) |
-| `ios/AtelierCore/` | Le cœur testé : API GitHub, assistant Gemini, réglages |
+| `ios/AtelierCore/` | Le cœur testé : API GitHub, assistant Gemini, réglages ; `MaestroSSH` : connexion et terminal SSH |
 | `docs/superpowers/` | Spec et plan d'origine |

@@ -148,7 +148,7 @@ struct AgentsMdView: View {
                 projet,
                 path: "AGENTS.md",
                 content: contenu,
-                message: "docs: met à jour AGENTS.md depuis Atelier",
+                message: "docs: met à jour AGENTS.md depuis Maestro",
                 sha: d.sha
             )
             succesCount += 1

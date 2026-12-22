@@ -1,4 +1,4 @@
-# Maestro / Atelier — Document de relais partagé (`AGENTS.md`)
+# Maestro (ex-Atelier) — Document de relais partagé (`AGENTS.md`)
 
 > Fichier de référence commun à **Antigravity**, **Claude Code** (via `@AGENTS.md` dans `CLAUDE.md`) et **Codex**.
 > **Règle de relais** : avant de terminer une session, mets à jour la section **Journal de relais** (date, résumé court, état des tests, points ouverts) pour que le prochain agent puisse reprendre immédiatement.
@@ -7,8 +7,8 @@
 
 ## 1. Vue d'ensemble
 
-- **Dépôt** : `nolansvt/maestro` (privé au 2026-12-22, branche principale `main`).
-- **But** : App iOS native SwiftUI (**Atelier**) permettant d'envoyer des demandes de code depuis un iPhone (voix, texte, capture d'écran), reformulées par Gemini, exécutées sans Mac par **GitHub Actions** via **Antigravity**, **Claude Code** ou **Codex**, puis revues (diff, preview Web/SVG) et mergées directement dans l'app.
+- **Dépôt** : `nolansvt/maestro` (public depuis le 2026-12-22, branche principale `main`).
+- **But** : App iOS native SwiftUI (**Maestro**, appelée Atelier avant le 2026-12-22 ; les identifiants techniques gardent l'ancien nom) permettant d'envoyer des demandes de code depuis un iPhone (voix, texte, capture d'écran), reformulées par Gemini, exécutées sans Mac par **GitHub Actions** via **Antigravity**, **Claude Code** ou **Codex**, puis revues (diff, preview Web/SVG) et mergées directement dans l'app.
 - **Principe coût zéro API payante** :
   - Claude → abonnement via `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
   - Codex → abonnement ChatGPT via `CODEX_AUTH_JSON` (base64 de `~/.codex/auth.json`).
@@ -27,19 +27,23 @@
 - `scripts/` :
   - `find-pr.sh` : PR ouverte d'une demande, pour que « Continuer » la complète.
   - `capture-native.sh`, `publish-captures.sh` : capture d'une app Xcode ; publication sur la branche orpheline `atelier-captures` et marqueur `<!-- atelier-captures {json} -->`.
-  - `run-claude.sh`, `run-agy.sh`, `run-codex.sh` : exécution isolée de chaque moteur (sans jeton GitHub).
-  - `open-pr.sh` : complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
+  - `run-engine.sh` : lance le moteur choisi, avec repli sur Claude ; `run-claude.sh`, `run-agy.sh`, `run-codex.sh` : un script par moteur (sans jeton GitHub).
+  - `export-result.sh` (machine du moteur) : patch binaire, résumé, utilisation et code de retour dans un dossier, transmis par artefact.
+  - `import-result.sh`, `apply-changes.sh` (machine qui publie) : relisent cet artefact comme non fiable. Le patch n'est appliqué qu'à l'index Git, jamais au dossier de travail ; workflows, `.git`, liens sortants, dépôts imbriqués et noms piégés sont refusés.
+  - `open-pr.sh` : publie ce qui est dans l'index. Complète la PR de la demande si `ATELIER_PR` est défini ; sinon crée la branche `agent/{issue}-{moteur}-{run}`, commit, push, ouvre la PR `Closes #N`.
   - `activate.sh` : active Atelier sur un dépôt cible (workflow, `AGENTS.md`, `CLAUDE.md`, secrets, labels, autorisation PR).
+  - `notify.sh` : prévient le téléphone par ntfy.sh à la fin d'une demande (secret `NTFY_TOPIC`, facultatif ; ni titre ni texte de la demande).
   - `amorce-due.mjs` (+ `amorce-due.test.mjs`) : vérifie en heure locale (`Europe/Paris`, été/hiver) si l'amorce 5 h avant l'heure de pointe est due.
 - `.github/workflows/` :
-  - `agent.yml` : workflow réutilisable (`workflow_call`) : job `agent`, puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
+  - `agent.yml` : workflow réutilisable (`workflow_call`) appelé par les projets : job `agent` (appelle `realiser.yml`, une exécution à la fois par demande), puis `captures` (code du projet, sans clé ni jeton d'écriture), puis `publier-captures` (jeton, sans code du projet).
+  - `realiser.yml` : `preparer` (étiquettes, tri) → `agent` (le moteur, jeton `contents: read` seulement) → `publier` (jeton d'écriture, dépôt propre, ni moteur ni code du projet).
   - `utilisation.yml` : relevé d'utilisation à la demande de l'app (`workflow_dispatch`).
   - `activer-projet.yml` : activation d'un projet depuis l'app (`workflow_dispatch`).
   - `amorce.yml` : cron toutes les 30 min + `workflow_dispatch` pour amorcer la fenêtre glissante de 5 h Claude (`claude -p "ok" --model haiku --max-turns 1`).
   - `ci.yml` : tests Node, `shellcheck`, `actionlint`.
 - `templates/` : modèles copiés dans les projets activés (`agents-caller.yml`, `AGENTS.md`, `CLAUDE.md`).
 
-### App iOS (Swift 6, iOS 18+, SwiftUI, zéro dépendance SPM externe)
+### App iOS (Swift 6, iOS 18+, SwiftUI ; dépendances externes pour le SSH seulement : swift-nio-ssh, SwiftTerm)
 - `ios/AtelierCore/` : package Swift testé (`swift test`).
   - `GitHubClient.swift` : API REST GitHub (repos, activation, issues, PRs, commits, activité complète, détail/fichiers/merge/fermeture PR, runs/jobs/logs Actions, upload pièces jointes, lecture/écriture `AGENTS.md`, `setActionSecret`, `triggerAmorce`, détection de type de projet & preview Web/SVG).
   - `Assistant.swift` : assistant Gemini (reformulation, questions, `testConnection`).
@@ -49,6 +53,10 @@
   - `QuotaEstimator.swift` : compte à rebours de la fenêtre 5 h (relevé Claude, sinon planning d'amorce).
   - `SuiviEnrichi.swift` : fin des demandes entre deux passages (`RequestSnapshot`), détail d'un commit, texte visible des commentaires.
   - `ProjectPreview.swift`, `WebAssets.swift` : aperçu du projet sans commit ni PR (site en ligne, page statique avec fichiers intégrés, captures ou icône du dépôt).
+  - `Activation.swift` : lancement et suivi d'une activation, adresse de site saisie à la main (`SiteAddress`).
+  - `Sources/MaestroSSH/` : serveurs, clé Ed25519, session SSH (hôte vérifié avant tout identifiant ; shell ou commande unique avec son code de fin), `ProjectCommands.swift` (commandes d'un projet) et terminal SwiftTerm. Livré dans le même produit `AtelierCore`.
+  - `Ntfy.swift` : sujet et essai des notifications immédiates.
+  - `SuggestedCommand.swift` : commandes de serveur trouvées dans la doc de déploiement d'un dépôt.
   - `ConfigCore.swift`, `JSONValue.swift`, `Modeles.swift`, `MoteursForm.swift`, `HTTP.swift`.
 - `ios/Atelier/` : vues SwiftUI (mode sombre par défaut, palette ardoise `#0B0F17` + accent Indigo).
   - `AppModel.swift`, `AtelierApp.swift`, `Theme.swift`, `Components.swift`, `Keychain.swift`, `DemoServer.swift`.
@@ -59,7 +67,7 @@
   - `DemandeView.swift` (3 étapes, dictée vocale `SpeechRecognizer.swift`, pièces jointes photo, modèles rapides personnalisables).
   - `SuiviView.swift` (carte repliée `ApercuProjetCard.swift`, onglets Demandes / Activité Git hors-app, runs actifs + annulation, `FenetreQuotaCard.swift`, `LocalNotifier.swift`, `LiveActivityManager.swift`).
   - `DemandeDetailView.swift` (revue PR, diff coloré, `PreviewCardView.swift` Web/SVG `WKWebView`, diagnostic & logs d'échec, merge/fermeture PR).
-  - `ReglagesView.swift` (4 clés Keychain, test connexion, sync GitHub Secrets, apparence, notifications, `MoteursView`), `AmorceView.swift`, `AgentsMdView.swift`.
+  - `ReglagesView.swift` (accueil des réglages : modèles, projets, utilisation), `ReglagesProjetView.swift` (un projet), `MoteursView.swift` (modèles et réglages avancés), `ReglagesMoteurs.swift` (lecture et enregistrement partagés), `ComptesView.swift` (4 clés Keychain, test, sync GitHub Secrets), `ServeursView.swift` (VPS), `EcranTerminal.swift` (terminal ou résultat d'une commande), `Verrou.swift` (Face ID avant tout accès à un serveur), `NotificationsImmediatesView.swift`, `CommandesProjetView.swift` (commandes d'un projet, carte du Suivi et d'après merge), `AmorceView.swift`, `AgentsMdView.swift`.
 - `ios/AtelierWidget/` & `ios/Shared/` : extension WidgetKit (widgets *Small*/*Medium*) + Live Activity (Dynamic Island & écran verrouillé).
 - `ios/project.yml` : spécification XcodeGen.
 
@@ -68,13 +76,13 @@
 ## 3. Commandes utiles
 
 ```bash
-# Tests Node (53 tests)
+# Tests Node (92 tests)
 npm test
 
 # Vérification syntaxe scripts shell
 bash -n scripts/*.sh
 
-# Tests Swift AtelierCore (98 tests)
+# Tests Swift AtelierCore et MaestroSSH (140 tests)
 swift test --package-path ios/AtelierCore
 
 # Régénérer le projet Xcode depuis project.yml (voir piège XcodeGen ci-dessous !)
@@ -83,7 +91,7 @@ xcodegen generate --spec ios/project.yml
 # Build simulateur iOS
 xcodebuild -project ios/Atelier.xcodeproj -scheme Atelier \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -derivedDataPath ios/DerivedData build
+  -derivedDataPath ios/DerivedData -skipPackagePluginValidation build
 
 # Installer et lancer en mode démo sur le simulateur booté
 xcrun simctl install booted ios/DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app
@@ -105,6 +113,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
    - `Simulator.app` n'existe plus à l'ancien chemin ; utiliser `/Applications/Xcode.app/Contents/Applications/DeviceHub.app`.
 3. **Sécurité & Git** :
    - Aucune clé ou jeton dans les fichiers commités ou les logs.
+   - Tout ce qui sort de la machine du moteur, **branche de PR comprise**, est non fiable. Dans `realiser.yml`, garder l'ordre : atelier récupéré et rangé, puis projet (un lien `.atelier` dans une PR détournerait l'outillage).
    - Jamais de push direct sur `main` par un agent automatisé (toujours branche `agent/…` + PR).
    - `.claude/`, `.superpowers/`, `.DS_Store`, `ios/DerivedData/`, `ios/AtelierCore/.build/` sont dans `.gitignore`.
 4. **Permissions GitHub** :
@@ -113,7 +122,7 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
    - Sur chaque dépôt activé : vérifier que *« Allow GitHub Actions to create and approve pull requests »* est coché dans *Settings → Actions → General*.
 5. **Langue & style** :
    - Tout texte visible par l'utilisateur (UI, erreurs, commentaires GitHub, docs) est en **français**.
-   - Swift 6 strict concurrency activé ; privilégier zéro dépendance externe.
+   - Swift 6 strict concurrency activé ; privilégier zéro dépendance externe (le SSH est la seule exception).
 
 ---
 
@@ -150,5 +159,23 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Tests** : `53/53` Node, `98/98` Swift, build simulateur OK. Écrans vus en `-demo` sur iPhone 17 : aperçu, captures, utilisation, commit, « Continuer ». Capture web essayée en local avec Chrome.
 - **Pas encore essayé en réel** : tout ce qui tourne sur GitHub Actions (rien ne marche avant d'être sur `main`), surtout `capture-native.sh` (désactivé par défaut) et `codex-limits.mjs` ; Siri et le réveil en fond, à essayer sur un iPhone.
 - **À savoir** : sur un dépôt public, les pourcentages d'utilisation sont lisibles dans le source des commentaires et les journaux.
-- **Bloquant, à décider** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
-- **Sécurité, à traiter à part** : dans le job `agent`, le moteur et l'étape « Pull request » (qui a le jeton GitHub) partagent la même machine. Un moteur manipulé pourrait laisser un hook Git ou modifier `$RUNNER_TEMP/atelier`. Remède : publier depuis un job séparé, comme pour les captures.
+- **Bloquant (résolu le 2026-12-22 : dépôt rendu public)** : `maestro` est privé et son accès Actions est à `none`, donc les autres projets ne peuvent ni appeler `agent.yml`, ni récupérer l'atelier avec leur jeton. Aucune exécution n'a encore eu lieu sur `boringnotch`. Remède : rendre le dépôt public, ou ouvrir l'accès Actions et fournir un jeton de lecture au checkout de l'atelier.
+- **Sécurité** : le moteur et l'étape « Pull request » partageaient la même machine ; traité le 2026-12-22 (voir ci-dessous).
+
+### 2026-12-22 — Claude Code
+- **Fait** (branche `feat/maestro-reglages-vps`) : renommage en Maestro et nouveau logo, réglages refaits (modèles visibles, réglages par projet), activation suivie jusqu'au bout, utilisation en « % utilisés » relevée automatiquement, adresse de site par projet, terminal SSH.
+- **Commandes VPS par projet** : réglées dans le projet, lancées depuis le Suivi ou après un merge. Essayées à l'écran contre un OpenSSH local (réussite, échec, relance) ; couper la connexion arrête la commande.
+- **Face ID** avant le terminal et les commandes ; **notifications immédiates** par ntfy (essayées en vrai depuis `notify.sh`, réception sur iPhone à vérifier).
+- **Causes trouvées** : GitHub autorise 60 s de cache, l'app relisait donc l'ancien modèle et l'ancien état d'activation. Les lectures ignorent maintenant le cache.
+- **À savoir** : `npm test` ne vise que `lib/`, `router/` et `scripts/` (sinon il ramasse les tests des paquets de `DerivedData`). SwiftTerm demande Swift 6.2, d'où `macos-26` dans la CI, et `-skipPackagePluginValidation` en ligne de commande.
+- **Test facultatif contre un vrai sshd** : variable `MAESTRO_SSHD=port|utilisateur|clé|empreinte`.
+- **Reste** : essayer sur un iPhone avec un vrai VPS et une vraie activation. Sur `boringnotch`, GitHub Actions n'a pas encore le droit de créer des PR.
+
+### 2026-12-22 — Claude Code (publication isolée des PR)
+- **Fait** : le moteur tourne dans un job dont le jeton ne peut que lire ; la PR est publiée par un autre job, qui repart d'un dépôt propre et contrôle l'artefact du moteur (`realiser.yml`, `run-engine.sh`, `export-result.sh`, `import-result.sh`, `apply-changes.sh`). Rien à réactiver dans les projets.
+- **Nouveaux refus**, expliqués dans le commentaire d'échec : lien symbolique qui sort du projet, dépôt Git imbriqué, caractère de contrôle dans un nom de fichier.
+- **Tests** : `87/87` Node, `bash -n` OK, étapes de `realiser.yml` rejouées en local avec un faux `gh`. 
+- **Pas encore essayé en réel** : `realiser.yml` sur GitHub Actions.
+- **Essai avant fusion** : les jobs récupèrent l'atelier avec `ref: main` ; pour essayer une branche depuis un projet, changer aussi ces `ref`, sinon les nouveaux scripts manquent.
+- **Coût** : trois machines au lieu d'une par demande, donc environ deux minutes d'Actions en plus sur un dépôt privé.
+- **Limite connue** : les clés des trois IA sont sur la machine du moteur, même si chacun ne reçoit que la sienne.

@@ -1,0 +1,330 @@
+# Réalise une demande : tri, exécution par Claude, Antigravity ou Codex, pull request.
+# Appelé par agent.yml, qui explique le découpage de sécurité. Trois jobs, donc trois machines :
+#   preparer (étiquettes, tri) → agent (le moteur, jeton en lecture seule) → publier (dépôt propre).
+# Partout, l'atelier est récupéré et rangé ailleurs AVANT le projet : une PR déjà écrite par un moteur peut
+# contenir un lien « .atelier », qui détournerait l'outillage vers des fichiers choisis par lui.
+name: Réaliser une demande
+
+on:
+  workflow_call:
+    inputs:
+      atelier:
+        description: Dépôt de l'atelier (propriétaire/nom)
+        type: string
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      CODEX_AUTH_JSON:
+        required: false
+      NTFY_TOPIC:
+        required: false
+    outputs:
+      pr:
+        value: ${{ jobs.publier.outputs.pr }}
+      branch:
+        value: ${{ jobs.publier.outputs.branch }}
+      captures:
+        value: ${{ jobs.publier.outputs.captures }}
+
+jobs:
+  preparer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      base: ${{ steps.depart.outputs.base }}
+      pr: ${{ steps.reprise.outputs.number }}
+      pr_branch: ${{ steps.reprise.outputs.branch }}
+      config: ${{ steps.config.outputs.config }}
+      warning: ${{ steps.config.outputs.warning }}
+      engine: ${{ steps.route.outputs.engine }}
+      reason: ${{ steps.route.outputs.reason }}
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Récupérer l'atelier
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.atelier }}
+          ref: main
+          path: .atelier
+          persist-credentials: false
+
+      - name: Ranger l'atelier hors du projet
+        run: |
+          mv .atelier "$RUNNER_TEMP/atelier"
+          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
+
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Une suite complète la PR encore ouverte de la demande au lieu d'en ouvrir une autre.
+      - name: Chercher la PR à compléter
+        id: reprise
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$ATELIER_DIR/scripts/find-pr.sh" "$ISSUE"'
+
+      - name: Récupérer la branche de la PR
+        if: steps.reprise.outputs.branch != ''
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ steps.reprise.outputs.branch }}
+          persist-credentials: false
+
+      # Les jobs suivants repartent de ce commit précis, même si la branche avance entre-temps.
+      - name: Point de départ
+        id: depart
+        run: echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Réglages (défauts ← projet)
+        id: config
+        run: |
+          node "$ATELIER_DIR/lib/config.mjs" "$ATELIER_DIR/atelier.config.json" .atelier.json \
+            > /tmp/atelier-config.json 2> /tmp/atelier-warning.txt
+          {
+            echo "config=$(jq -c . /tmp/atelier-config.json)"
+            echo "warning=$(tr '\r\n' '  ' < /tmp/atelier-warning.txt)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Tri
+        id: route
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_LABELS_RAW: ${{ join(github.event.issue.labels.*.name, ',') }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = issue_comment ]; then
+            ISSUE_TEXT="$COMMENT_BODY"
+            # Un #claude / #agy / #codex dans le commentaire l'emporte sur le moteur précédent.
+            if grep -qiE '(^|[[:space:]])#(claude|agy|antigravity|codex)\b' <<<"$COMMENT_BODY"; then
+              ISSUE_LABELS=""
+            else
+              ISSUE_LABELS="$ISSUE_LABELS_RAW"
+            fi
+          else
+            ISSUE_TEXT="$ISSUE_TITLE"$'\n'"$ISSUE_BODY"
+            ISSUE_LABELS="$ISSUE_LABELS_RAW"
+          fi
+          export ISSUE_TEXT ISSUE_LABELS
+          node "$ATELIER_DIR/router/route.mjs" /tmp/atelier-config.json
+
+      - name: Marquer en cours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ENGINE: ${{ steps.route.outputs.engine }}
+        run: |
+          others=$(printf '%s\n' claude agy codex | grep -vx "$ENGINE" | paste -sd, -)
+          gh issue edit "$ISSUE" --add-label "agent:en-cours,$ENGINE" || true
+          gh issue edit "$ISSUE" --remove-label "agent:echec,$others" >/dev/null 2>&1 || true
+
+  # Le moteur peut prendre la main sur cette machine : aucun jeton capable d'écrire ne doit s'y trouver.
+  agent:
+    needs: preparer
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ATELIER_BASE: ${{ needs.preparer.outputs.base }}
+    steps:
+      - name: Récupérer l'atelier
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.atelier }}
+          ref: main
+          path: .atelier
+          persist-credentials: false
+
+      - name: Ranger l'atelier hors du projet
+        run: |
+          mv .atelier "$RUNNER_TEMP/atelier"
+          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
+
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparer.outputs.base }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prompt
+        env:
+          CONFIG: ${{ needs.preparer.outputs.config }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ATELIER_PR: ${{ needs.preparer.outputs.pr }}
+        run: |
+          printf '%s\n' "$CONFIG" > /tmp/atelier-config.json
+          node "$ATELIER_DIR/router/prompt.mjs" /tmp/agent-prompt.md
+
+      - name: Exécution
+        env:
+          ENGINE: ${{ needs.preparer.outputs.engine }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: '"$ATELIER_DIR/scripts/run-engine.sh" "$ENGINE" /tmp/agent-prompt.md /tmp/atelier-config.json'
+
+      # Même après un échec : le message d'erreur et l'utilisation des IA en dépendent.
+      - name: Rassembler le résultat
+        if: always()
+        run: '"$ATELIER_DIR/scripts/export-result.sh" "$RUNNER_TEMP/resultat"'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultat-moteur
+          path: ${{ runner.temp }}/resultat/
+          retention-days: 1
+          overwrite: true
+
+  # A le jeton, mais ne lance ni moteur ni code du projet. L'artefact du moteur n'est pas fiable.
+  publier:
+    needs: [preparer, agent]
+    if: always() && needs.preparer.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      branch: ${{ steps.pr.outputs.branch }}
+      captures: ${{ steps.captures.outputs.kind }}
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+      ATELIER_WARNING: ${{ needs.preparer.outputs.warning }}
+    steps:
+      - name: Récupérer l'atelier
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.atelier }}
+          ref: main
+          path: .atelier
+          persist-credentials: false
+
+      - name: Ranger l'atelier hors du projet
+        run: |
+          mv .atelier "$RUNNER_TEMP/atelier"
+          echo "ATELIER_DIR=$RUNNER_TEMP/atelier" >> "$GITHUB_ENV"
+
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparer.outputs.base }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Absent si le moteur n'a pas démarré : import-result.sh le constate.
+      - uses: actions/download-artifact@v4
+        if: needs.agent.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: resultat-moteur
+          path: ${{ runner.temp }}/resultat
+
+      - name: Lire le résultat du moteur
+        id: resultat
+        if: needs.preparer.result == 'success'
+        env:
+          AGENT_RESULT: ${{ needs.agent.result }}
+          ENGINE: ${{ needs.preparer.outputs.engine }}
+          REASON: ${{ needs.preparer.outputs.reason }}
+        run: '"$ATELIER_DIR/scripts/import-result.sh" "$RUNNER_TEMP/resultat" "$ENGINE" "$REASON"'
+
+      - name: Moteur final
+        if: steps.resultat.outputs.pret == 'oui' && steps.resultat.outputs.engine != needs.preparer.outputs.engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh issue edit "$ISSUE" --add-label claude || true
+          gh issue edit "$ISSUE" --remove-label agy,codex || true
+
+      - name: Contrôler les changements
+        if: steps.resultat.outputs.pret == 'oui'
+        run: '"$ATELIER_DIR/scripts/apply-changes.sh" "$RUNNER_TEMP/resultat/changements.patch"'
+
+      - name: Pull request
+        id: pr
+        if: steps.resultat.outputs.pret == 'oui'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE: ${{ steps.resultat.outputs.engine }}
+          REASON: ${{ steps.resultat.outputs.reason }}
+          CONFIG: ${{ needs.preparer.outputs.config }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ATELIER_PR: ${{ needs.preparer.outputs.pr }}
+          ATELIER_PR_BRANCH: ${{ needs.preparer.outputs.pr_branch }}
+        run: |
+          printf '%s\n' "$CONFIG" > /tmp/atelier-config.json
+          gh auth setup-git
+          "$ATELIER_DIR/scripts/open-pr.sh" "$ENGINE" "$ISSUE" "$REASON" /tmp/atelier-config.json
+
+      # package.json est lu dans le commit : le dossier de travail n'a jamais reçu les changements du moteur.
+      - name: Captures à faire
+        id: captures
+        if: steps.pr.outputs.pr != ''
+        run: |
+          git show HEAD:package.json > /tmp/package.json 2>/dev/null || true
+          echo "kind=$(git ls-files | node "$ATELIER_DIR/lib/captures.mjs" kind /tmp/atelier-config.json /tmp/package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Signaler l'échec
+        if: failure() || cancelled() || steps.resultat.outputs.pret != 'oui'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -s /tmp/agent-echec.md ]; then
+            msg=$(cat /tmp/agent-echec.md)
+          else
+            msg="L'agent s'est arrêté avant d'ouvrir la pull request."
+          fi
+          body="❌ $msg"$'\n'"Journal : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$ATELIER_WARNING" ]; then
+            body="$body"$'\n\n'"> ⚠️ $ATELIER_WARNING"
+          fi
+          body="$body"$'\n'"$(node "$ATELIER_DIR/lib/usage.mjs" marker /tmp/agent-usage-*.json || true)"
+          gh issue edit "$ISSUE" --add-label "agent:echec" || true
+          gh issue comment "$ISSUE" --body "$body" || true
+
+      - name: Retirer « en cours »
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue edit "$ISSUE" --remove-label "agent:en-cours" || true
+
+      - name: Prévenir le téléphone
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ENGINE: ${{ steps.resultat.outputs.engine || needs.preparer.outputs.engine }}
+          PRET: ${{ steps.resultat.outputs.pret }}
+          PR: ${{ steps.pr.outputs.pr }}
+          JOB_STATUS: ${{ job.status }}
+        run: '"$ATELIER_DIR/scripts/notify.sh"'

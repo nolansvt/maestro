@@ -7,6 +7,8 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let repo = "nolansvt/site-perso"
     private var prochain = 15
+    /// Lectures restantes avant que chaque projet activé apparaisse comme actif.
+    private var enActivation: [String: Int] = [:]
     private var releve = (id: 70, date: Date().addingTimeInterval(-2700))
     private var issues: [[String: Any]] = [
         ["number": 14, "title": "Refonte de l'authentification avec des sessions", "labels": [["name": "claude"], ["name": "agent:en-cours"]]],
@@ -106,7 +108,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         runs = [
             [
                 "id": 901,
-                "name": "Atelier · Claude (#14)",
+                "name": "Maestro · Claude (#14)",
                 "status": "in_progress",
                 "head_branch": "agent/14-claude-1",
                 "created_at": fmt.string(from: Date().addingTimeInterval(-140)),
@@ -114,7 +116,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             ],
             [
                 "id": 900,
-                "name": "Atelier · Antigravity (#13)",
+                "name": "Maestro · Antigravity (#13)",
                 "status": "completed",
                 "conclusion": "success",
                 "head_branch": "agent/13-agy-1",
@@ -123,7 +125,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             ],
             [
                 "id": 899,
-                "name": "Atelier · Antigravity (#12)",
+                "name": "Maestro · Antigravity (#12)",
                 "status": "completed",
                 "conclusion": "failure",
                 "head_branch": "agent/12-agy-1",
@@ -189,6 +191,18 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             ])
         }
 
+        // Activation : le projet devient actif au troisième passage.
+        if path == actions + "workflows/activer-projet.yml/runs" { return (200, ["workflow_runs": []]) }
+        if method == "POST", path == actions + "workflows/activer-projet.yml/dispatches",
+           let nom = (body["inputs"] as? [String: String])?["repo"] {
+            enActivation[nom] = 3
+            return (204, nil)
+        }
+        if let nom = enActivation.keys.first(where: { path == "/repos/\($0)/contents/.github/workflows/agents.yml" }), let reste = enActivation[nom] {
+            enActivation[nom] = max(0, reste - 1)
+            return reste > 0 ? (404, ["message": "Not Found"]) : (200, ["sha": "x"])
+        }
+
         // Actions runs, jobs, logs & annulation
         if method == "GET", path == "/repos/\(repo)/actions/runs" {
             return (200, ["workflow_runs": runs])
@@ -204,7 +218,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
                 "conclusion": failed ? "failure" : nil,
                 "steps": [
                     ["number": 1, "name": "Checkout du dépôt", "status": "completed", "conclusion": "success"],
-                    ["number": 2, "name": "Routeur Atelier", "status": "completed", "conclusion": "success"],
+                    ["number": 2, "name": "Tri de Maestro", "status": "completed", "conclusion": "success"],
                     ["number": 3, "name": failed ? "Exécuter Antigravity" : "Exécuter Claude", "status": failed ? "completed" : "in_progress", "conclusion": failed ? "failure" : nil],
                 ],
             ]]])
@@ -232,7 +246,8 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         if method == "GET", path.hasSuffix("/actions/secrets/public-key") {
             return (200, ["key_id": "demo-key-1", "key": Data(repeating: 42, count: 32).base64EncodedString()])
         }
-        if method == "PUT", path.contains("/actions/secrets/") {
+        if request.url?.host == "ntfy.sh" { return (200, [:]) }
+        if ["PUT", "DELETE"].contains(method), path.contains("/actions/secrets/") {
             return (204, nil)
         }
 
@@ -261,7 +276,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         if method == "GET", path.hasPrefix("/repos/\(repo)/git/trees/") {
             // Le logo n'existe que sur la branche de la PR #15.
             let avecLogo = path.hasSuffix("/agent/13-agy-1")
-            let fichiers = ["index.html": avecLogo ? "html-logo" : "html-actuel", "styles/tokens.css": "css1"]
+            let fichiers = ["index.html": avecLogo ? "html-logo" : "html-actuel", "styles/tokens.css": "css1", "deploy/README.md": "doc1", "deploy/site-perso.service": "svc1"]
                 .merging(avecLogo ? ["assets/logo.svg": "svg1"] : [:]) { a, _ in a }
             return (200, ["tree": fichiers.map { ["path": $0.key, "type": "blob", "sha": $0.value, "size": 1000] }])
         }
@@ -277,6 +292,10 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
         }
         if method == "GET", path == "/repos/\(repo)/contents/assets/logo.svg" {
             return (200, ["content": Data(Self.logo.utf8).base64EncodedString(), "sha": "svg1"])
+        }
+        if method == "GET", path == "/repos/\(repo)/contents/deploy/README.md" {
+            let doc = "## Mise à jour\n\n```bash\ncd /opt/site-perso\ngit pull --ff-only\nsystemctl restart site-perso\n```\n"
+            return (200, ["content": Data(doc.utf8).base64EncodedString(), "sha": "doc1"])
         }
         if method == "GET", path == "/repos/\(repo)/contents/index.html" {
             return (200, ["content": Data(Self.pageAvecLogo.utf8).base64EncodedString(), "sha": "html1"])
@@ -337,12 +356,12 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
             if let updated = (body["content"] as? String).flatMap({ Data(base64Encoded: $0) }).flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
                 defauts = updated
             }
-            return (200, [:])
+            return (200, ["content": ["sha": "d2"]])
         case ("GET", "/repos/\(repo)/contents/.atelier.json"):
             return surcharge.map { (200, ["content": encode($0), "sha": "p1"]) } ?? (404, ["message": "Not Found"])
         case ("PUT", "/repos/\(repo)/contents/.atelier.json"):
             surcharge = (body["content"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            return (200, [:])
+            return (200, ["content": ["sha": "p2"]])
         case ("DELETE", "/repos/\(repo)/contents/.atelier.json"):
             surcharge = nil
             return (200, [:])
@@ -375,7 +394,7 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
                 [
                     "sha": "4b2d81e6f3a098765432",
                     "html_url": "https://github.com/\(repo)/commit/4b2d81e",
-                    "commit": ["message": "agent(agy): #13 crée un logo pour la page d'accueil", "author": ["name": "Atelier Bot", "date": fmt.string(from: Date().addingTimeInterval(-18000))]],
+                    "commit": ["message": "agent(agy): #13 crée un logo pour la page d'accueil", "author": ["name": "Maestro", "date": fmt.string(from: Date().addingTimeInterval(-18000))]],
                     "author": ["login": "github-actions[bot]"],
                 ],
                 [

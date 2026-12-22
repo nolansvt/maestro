@@ -122,6 +122,54 @@ import Testing
         #expect(p.inlineHTML?.contains(base64("PETITE")) == false)
     }
 
+    // MARK: Ce que fait une app native
+
+    private let presentation = [
+        ["full_name": "a/b", "has_pages": false], ["full_name": "a/B_-Site", "has_pages": true], ["full_name": "a/autre-site", "has_pages": true],
+    ]
+
+    @Test func appNativeMontreSonSiteDePresentation() async throws {
+        let p = try await apercu([depot(), ("^/user/repos$", 200, presentation)] + fichiers([("App/Main.swift", "x"), ("AppIcon.appiconset/1.png", "ICONE")]))
+        #expect(p.liveURL?.absoluteString == "https://a.github.io/B_-Site/")
+        #expect(p.projectType == .ios)
+    }
+
+    @Test func capturesDuDepotAvantLeSiteDePresentation() async throws {
+        let p = try await apercu([depot(), ("^/user/repos$", 200, presentation)] + fichiers([("App/Main.swift", "x"), ("screenshots/1.png", "CAPTURE")]))
+        #expect(p.liveURL == nil)
+        #expect(p.inlineHTML?.contains(base64("CAPTURE")) == true)
+    }
+
+    @Test func appNativeSansSiteMontreSonReadmeEtSonIcone() async throws {
+        let p = try await apercu([depot(), ("^/user/repos$", 200, []), ("^/repos/a/b/readme$", 200, "<h1>Mon app</h1><img src=\"docs/vue.png\">")] + fichiers([
+            ("App/Main.swift", "x"), ("AppIcon.appiconset/1.png", "ICONE"), ("docs/vue.png", "VUE"),
+        ]))
+        let rendu = try #require(p.inlineHTML)
+        #expect(rendu.contains("<h1>Mon app</h1>"))
+        #expect(rendu.contains(base64("ICONE")))
+        #expect(rendu.contains(base64("VUE")))
+    }
+
+    @Test func outilSansPageMontreSonReadme() async throws {
+        let p = try await apercu([depot(), ("^/repos/a/b/readme$", 200, "<p>Un outil</p>")] + fichiers([("main.py", "x")]))
+        #expect(p.inlineHTML?.contains("<p>Un outil</p>") == true)
+    }
+
+    /// Le README d'un site ne montre pas le site : mieux vaut proposer d'indiquer son adresse.
+    @Test func siteAvecServeurSansAdresseNAfficheRien() async throws {
+        let p = try await apercu([depot(), ("^/repos/a/b/readme$", 200, "<h1>site</h1>")] + fichiers([("web/templates/base.html", "{% block %}")]))
+        #expect(p.hasVisualPreview == false)
+        #expect(p.projectType == .web)
+    }
+
+    @Test func adresseChoisieAvantTout() async throws {
+        let site = try #require(URL(string: "https://candidatures.exemple.fr"))
+        let t = FakeTransport([depot(homepage: "https://ancien.fr")])
+        let p = try await GitHubClient(token: "t", transport: t).buildProjectPreview("a/b", site: site)
+        #expect(p.liveURL == site)
+        #expect(t.requests.isEmpty)
+    }
+
     // MARK: Erreurs
 
     @Test func depotVideSansApercu() async throws {

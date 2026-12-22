@@ -66,7 +66,7 @@ struct AtelierWidgetView: View {
                         .lineLimit(1)
                 }
             } else {
-                Text("Atelier prêt")
+                Text("Maestro prêt")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -100,7 +100,7 @@ struct AtelierStatusWidget: Widget {
         StaticConfiguration(kind: kind, provider: AtelierTimelineProvider()) { entry in
             AtelierWidgetView(entry: entry)
         }
-        .configurationDisplayName("Atelier")
+        .configurationDisplayName("Maestro")
         .description("Tâches en cours, PR prêtes et reset de la fenêtre 5 h.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

@@ -334,11 +334,12 @@ public actor GitHubClient {
 
     // MARK: Requêtes
 
-    func request(_ path: String, method: String = "GET", body: Any? = nil, allow404: Bool = false) async throws -> Data? {
-        var req = URLRequest(url: URL(string: path, relativeTo: api)!)
+    func request(_ path: String, method: String = "GET", body: Any? = nil, allow404: Bool = false, accept: String = "application/vnd.github+json") async throws -> Data? {
+        // GitHub autorise 60 s de cache : sans ceci, un réglage relu juste après son enregistrement garde l'ancienne valeur.
+        var req = URLRequest(url: URL(string: path, relativeTo: api)!, cachePolicy: .reloadIgnoringLocalCacheData)
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue(accept, forHTTPHeaderField: "Accept")
         req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -392,13 +393,6 @@ public actor GitHubClient {
         return repos.enumerated().map { Repo(fullName: $1.full_name, active: actifs[$0]) }
     }
 
-    /// Déclenche activer-projet.yml sur le dépôt de l'atelier du même propriétaire.
-    public func activate(_ fullName: String) async throws {
-        let owner = fullName.split(separator: "/").first.map(String.init) ?? ""
-        _ = try await request("/repos/\(owner)/\(atelierRepo)/actions/workflows/activer-projet.yml/dispatches",
-                              method: "POST", body: ["ref": "main", "inputs": ["repo": fullName]])
-    }
-
     /// Déclenche amorce.yml manuellement sur le dépôt de l'atelier pour lancer la fenêtre de 5 h maintenant.
     public func triggerAmorce() async throws {
         let owner = try await me()
@@ -441,7 +435,7 @@ public actor GitHubClient {
             let authorName = item.author?.login ?? item.commit.author?.name ?? "Inconnu"
             let date = item.commit.author?.date.flatMap(Self.parseISO8601)
             let lower = firstLine.lowercased()
-            let isAgent = lower.hasPrefix("agent(") || lower.hasPrefix("chore: réglages atelier")
+            let isAgent = lower.hasPrefix("agent(") || ["atelier", "maestro"].contains { lower.hasPrefix("chore: réglages \($0)") }
             return RepoCommit(
                 sha: item.sha,
                 message: firstLine,
@@ -539,18 +533,22 @@ public actor GitHubClient {
         return JSONFile(data: value, sha: file.sha)
     }
 
-    public func writeJSON(_ fullName: String, path: String, data: JSONValue, sha: String? = nil) async throws {
+    /// Rend le sha du fichier écrit, à fournir pour l'écriture suivante.
+    @discardableResult
+    public func writeJSON(_ fullName: String, path: String, data: JSONValue, sha: String? = nil) async throws -> String? {
+        struct R: Decodable { struct C: Decodable { let sha: String }; let content: C? }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let content = try encoder.encode(data) + Data("\n".utf8)
-        var body: [String: Any] = ["message": "chore: réglages Atelier (\(path))", "content": content.base64EncodedString()]
+        var body: [String: Any] = ["message": "chore: réglages Maestro (\(path))", "content": content.base64EncodedString()]
         if let sha { body["sha"] = sha }
-        _ = try await request("/repos/\(fullName)/contents/\(path)", method: "PUT", body: body)
+        let reponse = try await request("/repos/\(fullName)/contents/\(path)", method: "PUT", body: body)
+        return reponse.flatMap { try? JSONDecoder().decode(R.self, from: $0) }?.content?.sha
     }
 
     public func deleteFile(_ fullName: String, path: String, sha: String) async throws {
         _ = try await request("/repos/\(fullName)/contents/\(path)", method: "DELETE",
-                              body: ["message": "chore: réglages Atelier par défaut (\(path) supprimé)", "sha": sha])
+                              body: ["message": "chore: réglages Maestro par défaut (\(path) supprimé)", "sha": sha])
     }
 
     /// Détails d'une demande : commentaires de l'issue + détails et fichiers de la PR liée.
@@ -692,7 +690,7 @@ public actor GitHubClient {
         let respData = try await request(
             "/repos/\(fullName)/contents/\(path)",
             method: "PUT",
-            body: ["message": "chore: pièce jointe Atelier (\(safeName))", "content": data.base64EncodedString()]
+            body: ["message": "chore: pièce jointe Maestro (\(safeName))", "content": data.base64EncodedString()]
         )
         let wrapper = try? JSONDecoder().decode(Wrapper.self, from: respData ?? Data())
         if let dl = wrapper?.content?.download_url, let url = URL(string: dl) { return url }
@@ -737,6 +735,11 @@ public actor GitHubClient {
             method: "PUT",
             body: ["encrypted_value": sealed.base64EncodedString(), "key_id": keyResp.key_id]
         )
+    }
+
+    /// Retire un secret Actions ; sans effet s'il n'existe pas.
+    public func deleteActionSecret(_ fullName: String, name: String) async throws {
+        _ = try await request("/repos/\(fullName)/actions/secrets/\(name)", method: "DELETE", allow404: true)
     }
 
     /// Liste les jobs et étapes d'un run GitHub Actions (pour diagnostiquer un échec).

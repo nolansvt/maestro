@@ -789,6 +789,8 @@ struct TicketView: View {
                     .foregroundStyle(Theme.texteDiscret)
                     .padding(.top, 8)
                     .animation(.easeOut(duration: 0.15), value: model.brouillon.moteur)
+
+                if let projet = model.projet { ModelesActuels(projet: projet).id(projet).padding(.top, 10) }
             }
             .padding(.horizontal, Theme.Espace.m)
             .padding(.bottom, Theme.Espace.m)

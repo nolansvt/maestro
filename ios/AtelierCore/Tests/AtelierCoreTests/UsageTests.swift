@@ -16,13 +16,13 @@ import Testing
         #expect(r.map(\.engine) == [.claude, .codex])
         #expect(r[0].tokens == 500)
         #expect(r[0].windows.map(\.label) == ["5 h", "7 jours"])
-        #expect(r[0].windows[0].remainingPercent(at: Date(timeIntervalSince1970: 1797899999)) == 38)
+        #expect(r[0].windows[0].usedPercent(at: Date(timeIntervalSince1970: 1797899999)) == 62)
     }
 
-    @Test func fenetreRenouveleeRedevientPleine() {
+    @Test func fenetreRenouveleeRepartDeZero() {
         let w = UsageWindow(minutes: 300, usedPercent: 90, resetsAt: now)
-        #expect(w.remainingPercent(at: now.addingTimeInterval(-1)) == 10)
-        #expect(w.remainingPercent(at: now) == 100)
+        #expect(w.usedPercent(at: now.addingTimeInterval(-1)) == 90)
+        #expect(w.usedPercent(at: now) == 0)
     }
 
     @Test func resumeParMoteurGardeLeDernierReleveEtCompteLaJournee() {

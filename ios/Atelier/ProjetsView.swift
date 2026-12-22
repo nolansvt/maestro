@@ -3,11 +3,8 @@ import SwiftUI
 
 struct ProjetsView: View {
     @Environment(AppModel.self) private var model
-    @State private var chargement = Chargement<[Repo]>.enCours
-    @State private var activations: [String: Activation] = [:]
+    @State private var chargement = Chargement<Void>.enCours
     @State private var recherche = ""
-
-    enum Activation { case enCours, lancee, erreur(Error) }
 
     var body: some View {
         NavigationStack {
@@ -19,6 +16,9 @@ struct ProjetsView: View {
                 }
             }
             .navigationTitle("Projets")
+            .safeAreaInset(edge: .top) { if let annonce = model.annonce { ToastConfirmation(texte: annonce) } }
+            .animation(.easeOut(duration: 0.22), value: model.annonce)
+            .animation(.easeInOut(duration: 0.25), value: model.repos)
             .background(Theme.fond)
         }
         .task(id: model.hasToken) { if model.hasToken { await charger() } }
@@ -36,14 +36,14 @@ struct ProjetsView: View {
                 }
                 .padding()
             }
-        case .pret(let repos) where repos.isEmpty:
+        case .pret where model.repos.isEmpty:
             ContentUnavailableView(
                 "Aucun dépôt",
                 systemImage: "tray",
-                description: Text("Ce jeton ne voit aucun dépôt. Vérifie ses droits dans le guide du dépôt de l'atelier.")
+                description: Text("Ce jeton ne voit aucun dépôt. Vérifie ses droits dans le guide du dépôt Maestro.")
             )
-        case .pret(let repos):
-            liste(repos)
+        case .pret:
+            liste(model.repos)
         }
     }
 
@@ -100,7 +100,7 @@ struct ProjetsView: View {
                                     carteAActiver(repo)
                                 }
                             }
-                            Text("L'activation installe le workflow, les clés et les labels. Elle prend une à deux minutes.")
+                            Text("L'activation installe le workflow, les clés et les labels. Elle prend environ une minute, puis le projet passe seul dans les projets actifs.")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.texteDiscret)
                                 .padding(.horizontal, 4)
@@ -230,25 +230,16 @@ struct ProjetsView: View {
 
                 Spacer(minLength: 8)
 
-                switch activations[repo.fullName] {
+                switch model.activations[repo.fullName] {
                 case .enCours:
-                    ProgressView()
-                        .accessibilityLabel("Activation en cours")
-                case .lancee:
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-                        Text("Lancée")
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Activation…")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.texteDiscret)
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.succes)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.succes.opacity(0.12), in: Capsule())
                 default:
-                    Button("Activer") {
-                        activations[repo.fullName] = .enCours
-                        Task { await activer(repo.fullName) }
-                    }
+                    Button("Activer") { Task { await model.activer(repo.fullName) } }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.action)
                     .padding(.horizontal, 14)
@@ -257,7 +248,7 @@ struct ProjetsView: View {
                 }
             }
 
-            if case .erreur(let e) = activations[repo.fullName] {
+            if case .erreur(let e) = model.activations[repo.fullName] {
                 ErreurView(erreur: e)
             }
         }
@@ -269,19 +260,9 @@ struct ProjetsView: View {
         do {
             let repos = try await model.github.listRepos()
             model.repos = repos
-            chargement = .pret(repos)
+            chargement = .pret(())
         } catch {
             chargement = .erreur(error)
-        }
-    }
-
-    private func activer(_ fullName: String) async {
-        activations[fullName] = .enCours
-        do {
-            try await model.github.activate(fullName)
-            activations[fullName] = .lancee
-        } catch {
-            activations[fullName] = .erreur(error)
         }
     }
 }

@@ -9,6 +9,36 @@ extension AppModel {
     private static let delaiDeFond: TimeInterval = 15 * 60
     private static let attenteReleve = 8
     private static let essaisReleve = 25
+    private static let attenteActivation = 5
+    private static let essaisActivation = 48
+
+    // MARK: Activation
+
+    /// Active un projet et attend qu'il le soit vraiment, pour le faire passer aussitôt dans les projets actifs.
+    func activer(_ fullName: String) async {
+        activations[fullName] = .enCours
+        do {
+            let precedente = try await github.activate(fullName)
+            for _ in 0..<Self.essaisActivation {
+                try await Task.sleep(for: .seconds(demo ? 1 : Self.attenteActivation))
+                // Une coupure passagère ne fait pas échouer l'activation, qui continue sur GitHub.
+                switch try? await github.activationStatus(fullName, after: precedente) {
+                case .active:
+                    repos = repos.map { $0.fullName == fullName ? Repo(fullName: fullName, active: true) : $0 }
+                    activations[fullName] = nil
+                    if projet == nil { projet = fullName }
+                    annoncer("\(fullName.partiesDepot.nom) est actif")
+                    return
+                case .failed:
+                    throw GitHubError(message: "L'activation a échoué. Son journal est sur GitHub, dans l'onglet Actions du dépôt \(atelierRepo).", status: 0)
+                default: continue
+                }
+            }
+            throw GitHubError(message: "L'activation prend plus de temps que prévu. Tire la liste vers le bas pour vérifier.", status: 0)
+        } catch {
+            activations[fullName] = .erreur(error)
+        }
+    }
 
     // MARK: Utilisation
 
@@ -21,8 +51,26 @@ extension AppModel {
         utilisationLue = true
     }
 
+    /// Tant que l'app est ouverte : relève l'utilisation dès que le dernier relevé dépasse le délai choisi.
+    func suivreUtilisation() async {
+        guard hasToken, frequenceReleve > 0 else { return }
+        if !utilisationLue { await chargerUtilisation() }
+        while !Task.isCancelled {
+            let dernier = max(releves.filter { !$0.windows.isEmpty }.map(\.date).max() ?? .distantPast, dernierReleveLance ?? .distantPast)
+            if !releveEnCours, Date().timeIntervalSince(dernier) >= Double(frequenceReleve) * 60 {
+                do { try await actualiserUtilisation() } catch {
+                    if !(error is CancellationError) { Journal.suivi.error("Relevé automatique manqué : \(error.localizedDescription)") }
+                }
+            }
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+
     /// Lance un relevé sur GitHub Actions et attend son résultat (une à deux minutes).
     func actualiserUtilisation() async throws {
+        releveEnCours = true
+        dernierReleveLance = Date()
+        defer { releveEnCours = false }
         let precedent = try await github.latestUsageRefresh()?.id
         try await github.refreshUsage()
         for _ in 0..<Self.essaisReleve {

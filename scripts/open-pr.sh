@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Publie les changements du moteur : nouvelle pull request, ou commit ajouté à celle de la demande.
+# Publie les changements prêts dans l'index (voir apply-changes.sh) : nouvelle pull request, ou commit ajouté
+# à celle de la demande. S'exécute sur une machine où aucun moteur n'a tourné.
 # Usage : open-pr.sh <engine> <issue> <reason> <config.json>
-# Variables facultatives : ISSUE_TITLE, ATELIER_WARNING, ATELIER_BASE (commit de départ),
+# Variables facultatives : ISSUE_TITLE, ATELIER_WARNING,
 #                          ATELIER_PR et ATELIER_PR_BRANCH (PR ouverte à compléter),
 #                          GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT.
 # Écrit pr= et branch= dans $GITHUB_OUTPUT quand quelque chose a été publié.
@@ -41,26 +42,17 @@ if [ -n "${ATELIER_WARNING:-}" ]; then
   warning=$'\n\n> ⚠️ '"$ATELIER_WARNING"
 fi
 
-# Si le moteur a commité malgré la consigne, ses commits redeviennent des changements à publier.
-if [ -n "${ATELIER_BASE:-}" ] && [ "$(git rev-parse HEAD)" != "$ATELIER_BASE" ]; then
-  git reset -q --soft "$ATELIER_BASE"
-fi
-
-git add -A
 if git diff --cached --quiet; then
   gh issue comment "$issue" --body "Aucun changement produit par $name ($reason).$warning
 $usage"
   exit 0
 fi
 
-if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
-  fail "$name a modifié des fichiers de .github/workflows : GitHub interdit de les publier depuis Actions. Fais cette partie à la main, ou reformule la demande sans toucher aux workflows."
-fi
-
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 # L'app fait confiance aux commentaires HTML du robot : le texte du moteur ne doit pas pouvoir en contenir.
-summary=$(head -c 20000 "$tmp/agent-summary.md" 2>/dev/null | sed 's/<!--/<! --/g' || true)
+# Les caractères nuls partent d'abord : bash les retirerait après coup, ce qui reformerait un « <!-- ».
+summary=$(head -c 20000 "$tmp/agent-summary.md" 2>/dev/null | tr -d '\000' | sed 's/<!--/<! --/g' || true)
 
 if [ -n "${ATELIER_PR:-}" ]; then
   git commit -q -m "agent($engine): #$issue (suite)"
