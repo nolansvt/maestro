@@ -1,23 +1,77 @@
 {
-  "moteurParDefaut": "auto",
-  "tri": {
-    "seuil": 3,
-    "designVersAntigravity": true,
-    "motsGros": ["refonte", "architecture", "nouvelle fonctionnalite", "migration", "authentification",
-                 "base de donnees", "securite", "api", "refactor", "plusieurs pages"],
-    "motsPetits": ["typo", "faute", "texte", "renomme", "lien", "petit", "ajuste", "marge"],
-    "motsDesign": ["design", "couleur", "style", "css", "mise en page", "interface", "ui", "maquette",
-                   "animation", "police", "image", "illustration", "logo", "icone", "visuel"]
+  "amorce" : {
+    "active" : false,
+    "fuseau" : "Europe/Paris",
+    "heurePointe" : "14:00",
+    "jours" : [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
   },
-  "claude": { "modele": "sonnet", "etapesMax": 15 },
-  "antigravity": { "modele": "", "repliSurClaude": true },
-  "codex": { "modele": "", "repliSurClaude": true },
-  "amorce": {
-    "active": false,
-    "heurePointe": "14:00",
-    "fuseau": "Europe/Paris",
-    "jours": [1, 2, 3, 4, 5]
+  "antigravity" : {
+    "modele" : "",
+    "repliSurClaude" : true
   },
-  "captures": { "web": true, "natif": false },
-  "resultat": { "branche": "agent/{issue}-{moteur}-{run}" }
+  "captures" : {
+    "natif" : false,
+    "web" : true
+  },
+  "claude" : {
+    "etapesMax" : 15,
+    "modele" : "opus"
+  },
+  "codex" : {
+    "modele" : "",
+    "repliSurClaude" : true
+  },
+  "moteurParDefaut" : "auto",
+  "resultat" : {
+    "branche" : "agent/{issue}-{moteur}-{run}"
+  },
+  "tri" : {
+    "designVersAntigravity" : true,
+    "motsDesign" : [
+      "design",
+      "couleur",
+      "style",
+      "css",
+      "mise en page",
+      "interface",
+      "ui",
+      "maquette",
+      "animation",
+      "police",
+      "image",
+      "illustration",
+      "logo",
+      "icone",
+      "visuel"
+    ],
+    "motsGros" : [
+      "refonte",
+      "architecture",
+      "nouvelle fonctionnalite",
+      "migration",
+      "authentification",
+      "base de donnees",
+      "securite",
+      "api",
+      "refactor",
+      "plusieurs pages"
+    ],
+    "motsPetits" : [
+      "typo",
+      "faute",
+      "texte",
+      "renomme",
+      "lien",
+      "petit",
+      "ajuste",
+      "marge"
+    ],
+    "seuil" : 3
+  }
 }
