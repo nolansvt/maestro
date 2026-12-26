@@ -126,6 +126,7 @@ Le score du tri : +3 par mot de grosse tâche, −2 par mot de petite tâche, +1
 
 ## Aperçu, utilisation et serveurs
 
+- **Ce que Claude a fait** (Suivi → une demande) : son résumé, puis chaque étape à déplier (fichiers lus et changés, recherches, commandes). Pour Antigravity et Codex, le résumé seulement. Sur un dépôt public, ces étapes sont publiques.
 - **Aperçu** (Suivi) : le site en ligne, une page statique ou des captures du dépôt. Pour un site qui tourne sur un serveur, donne son adresse en https sous l'aperçu ou dans les réglages du projet ; tu peux t'y connecter, la session est gardée. Une app native sans capture montre le site du dépôt `<projet>-site` s'il existe.
 - **Utilisation des IA** : la part utilisée de chaque limite, relevée toutes les 30 minutes tant que l'app est ouverte (Réglages › Relevé automatique). Chaque relevé envoie un tout petit message à Claude, ce qui démarre sa fenêtre de 5 h si aucune n'est en cours.
 - **Serveurs (VPS)** : un terminal SSH avec des raccourcis de commandes, par mot de passe ou avec la clé de l'iPhone. Mots de passe et clé restent dans le trousseau de l'iPhone. L'identité du serveur est à confirmer à la première connexion, puis vérifiée à chaque fois. Face ID (ou le code de l'iPhone) est demandé avant chaque accès.

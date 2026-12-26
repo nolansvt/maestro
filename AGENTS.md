@@ -23,6 +23,7 @@
 - `lib/config.mjs` (+ `config.test.mjs`) : fusion récursive défauts + `.atelier.json` par projet.
 - `router/route.mjs`, `router/prompt.mjs` (+ tests) : tri automatique (`agy` / `claude` / choix manuel `codex`) et génération du prompt.
 - `lib/usage.mjs`, `lib/codex-limits.mjs` : utilisation réelle donnée par les CLI (Claude `stream-json`, journal et `app-server` de Codex), cachée dans les commentaires du robot : `<!-- atelier-usage {json} -->`.
+- `lib/etapes.mjs` : ce que Claude a fait (fichiers lus et changés, recherches, commandes, explications), tiré de son flux `stream-json`, nettoyé puis caché dans le commentaire du robot : `<!-- atelier-etapes {json} -->`.
 - `lib/captures.mjs` : détecte le type de projet, compile, sert et photographie un site avec Chrome (sans dépendance, Node 22+).
 - `scripts/` :
   - `find-pr.sh` : PR ouverte d'une demande, pour que « Continuer » la complète.
@@ -52,6 +53,7 @@
   - `Usage.swift` : relevés réels d'utilisation par moteur (limites, tokens consommés, relevé à la demande).
   - `QuotaEstimator.swift` : compte à rebours de la fenêtre 5 h (relevé Claude, sinon planning d'amorce).
   - `SuiviEnrichi.swift` : fin des demandes entre deux passages (`RequestSnapshot`), détail d'un commit, texte visible des commentaires.
+  - `TravailIA.swift` : compte rendu de chaque passage d'une IA (`WorkReport` : résumé, raison, étapes), reconstruit depuis les commentaires du robot et le texte de la PR.
   - `ProjectPreview.swift`, `WebAssets.swift` : aperçu du projet sans commit ni PR (site en ligne, page statique avec fichiers intégrés, captures ou icône du dépôt).
   - `Activation.swift` : lancement et suivi d'une activation, adresse de site saisie à la main (`SiteAddress`).
   - `Sources/MaestroSSH/` : serveurs, clé Ed25519, session SSH (hôte vérifié avant tout identifiant ; shell ou commande unique avec son code de fin), `ProjectCommands.swift` (commandes d'un projet) et terminal SwiftTerm. Livré dans le même produit `AtelierCore`.
@@ -67,6 +69,7 @@
   - `DemandeView.swift` (3 étapes, dictée vocale `SpeechRecognizer.swift`, pièces jointes photo, modèles rapides personnalisables).
   - `SuiviView.swift` (carte repliée `ApercuProjetCard.swift`, onglets Demandes / Activité Git hors-app, runs actifs + annulation, `FenetreQuotaCard.swift`, `LocalNotifier.swift`, `LiveActivityManager.swift`).
   - `DemandeDetailView.swift` (revue PR, diff coloré, `PreviewCardView.swift` Web/SVG `WKWebView`, diagnostic & logs d'échec, merge/fermeture PR).
+  - `TravailIASection.swift` (« Ce que Claude a fait » dans une demande, `TexteMarkdown`).
   - `ReglagesView.swift` (accueil des réglages : modèles, projets, utilisation), `ReglagesProjetView.swift` (un projet), `MoteursView.swift` (modèles et réglages avancés), `ReglagesMoteurs.swift` (lecture et enregistrement partagés), `ComptesView.swift` (4 clés Keychain, test, sync GitHub Secrets), `ServeursView.swift` (VPS), `EcranTerminal.swift` (terminal ou résultat d'une commande), `Verrou.swift` (Face ID avant tout accès à un serveur), `NotificationsImmediatesView.swift`, `CommandesProjetView.swift` (commandes d'un projet, carte du Suivi et d'après merge), `AmorceView.swift`, `AgentsMdView.swift`.
 - `ios/AtelierWidget/` & `ios/Shared/` : extension WidgetKit (widgets *Small*/*Medium*) + Live Activity (Dynamic Island & écran verrouillé).
 - `ios/project.yml` : spécification XcodeGen.
@@ -76,13 +79,13 @@
 ## 3. Commandes utiles
 
 ```bash
-# Tests Node (93 tests)
+# Tests Node (101 tests)
 npm test
 
 # Vérification syntaxe scripts shell
 bash -n scripts/*.sh
 
-# Tests Swift AtelierCore et MaestroSSH (140 tests)
+# Tests Swift AtelierCore et MaestroSSH (147 tests)
 swift test --package-path ios/AtelierCore
 
 # Régénérer le projet Xcode depuis project.yml (voir piège XcodeGen ci-dessous !)
@@ -180,3 +183,10 @@ open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app"
 - **Essai avant fusion** : les jobs récupèrent l'atelier avec `ref: main` ; pour essayer une branche depuis un projet, changer aussi ces `ref`, sinon les nouveaux scripts manquent.
 - **Coût** : trois machines au lieu d'une par demande, donc environ deux minutes d'Actions en plus sur un dépôt privé.
 - **Limite connue** : les clés des trois IA sont sur la machine du moteur, même si chacun ne reçoit que la sienne.
+
+### 2026-12-26 — Claude Code (ce que Claude a fait)
+- **Fait** : chaque demande montre « Ce que Claude a fait » : résumé mis en forme, raison du choix, durée et étapes à déplier, avec une carte par passage quand on a « continué ». Le Suivi montre le début du résumé sous chaque demande.
+- **Limites** : les étapes n'existent que pour Claude et pour les demandes lancées après la mise sur `main` ; avant, et pour Antigravity ou Codex, seul le résumé s'affiche. Pas de suivi en direct pendant l'exécution.
+- **À savoir** : sur un dépôt public, les étapes sont publiques comme le reste du commentaire. Les clés reconnaissables sont masquées et seule la description d'une commande est publiée (sa première ligne si elle n'en a pas).
+- **Tests** : `101/101` Node, `147/147` Swift, build simulateur OK, écrans vus en `-demo`.
+- **Pas encore essayé en réel** : une demande sur GitHub Actions avec les étapes.

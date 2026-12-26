@@ -14,6 +14,7 @@ export function buildPrompt({ title, body, comment, pr }) {
     '- Fais la modification la plus simple qui répond à la demande, en respectant le style existant.',
     '- Ne fais ni commit ni push : la branche et la pull request sont créées après toi.',
     '- Avant de finir, ajoute une ligne datée dans la section « Journal » d\'AGENTS.md (ce que tu as changé, ce qu\'il faut savoir).',
+    '- Écris tes messages et la description de tes commandes en français, simplement : ils sont affichés dans l\'app.',
     '- Termine par un résumé de ce que tu as fait, en français, 5 lignes maximum.',
     '',
     '## Demande',
